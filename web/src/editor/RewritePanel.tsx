@@ -327,9 +327,11 @@ function ContinueInner({ target, onClose }: { target: ContinueTarget; onClose: (
       <div className="p-3">
         <Textarea value={instruction} onChange={(e) => setInstruction(e.target.value)} rows={2} placeholder={t('Optional instruction (e.g. “Jack walks in”)…')} />
         {gen && <ReasoningBox reasoning={gen.reasoning} text={gen.text} streaming={streaming} className="mt-2" />}
-        {gen && <Lookups items={gen.lookups} className="mt-2" />}
+        {gen && <Lookups items={gen.lookups} limit={gen.lookupLimit} className="mt-2" />}
         {gen && (
-          <div className={cn('mt-2 max-h-72 overflow-y-auto font-serif text-[15px] leading-relaxed whitespace-pre-wrap', streaming && 'stream-cursor')}>{gen.text}</div>
+          <div className={cn('mt-2 max-h-72 overflow-y-auto font-serif text-[15px] leading-relaxed whitespace-pre-wrap', streaming && 'stream-cursor')}>
+            {gen.text || (streaming ? '' : <span className="font-sans text-sm text-stone-400">{t('No output.')}</span>)}
+          </div>
         )}
         {gen && <WarningsList warnings={gen.warnings.filter((w) => w.level !== 'info')} />}
         {gen?.error && <div className="mt-2 text-sm text-red-600">{gen.error}</div>}

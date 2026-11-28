@@ -511,6 +511,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   agentic: false,
 };
 
+/** Agentischer Modus: So viele Runden darf das Modell nachschlagen; danach muss es schreiben. */
+export const MAX_LOOKUP_ROUNDS = 5;
+
 /** Anfrage für eine Generierung bzw. Vorschau. */
 export interface GenerateRequest {
   kind: 'beat' | 'continue' | 'rewrite' | 'chat' | 'summary' | 'preview';

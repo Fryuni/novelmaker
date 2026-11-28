@@ -1,5 +1,5 @@
 // Agentischer Modus: Das Modell darf andere Szenen und Kodex-Einträge nachschlagen, bevor es schreibt.
-import { CODEX_TYPES, cleanupText, RenderEnv, t, type PromptData, type RenderablePrompt, type RenderResult } from '@novelmaker/shared';
+import { CODEX_TYPES, cleanupText, MAX_LOOKUP_ROUNDS, RenderEnv, t, type PromptData, type RenderablePrompt, type RenderResult } from '@novelmaker/shared';
 import type { ToolCall } from '../llm/client';
 
 export interface Agent {
@@ -44,7 +44,7 @@ export function createAgent(data: PromptData, prompt: RenderablePrompt, result: 
   const sceneLines: string[] = [];
   for (const s of env.scenes) {
     const n = scenes.indexOf(s) + 1;
-    if (n) sceneLines.push(`${n}. ${env.sceneLabel(s)}${s === current ? ` (${here})` : ''}`);
+    if (n) sceneLines.push(`[${n}] ${env.sceneLabel(s)}${s === current ? ` (${here})` : ''}`);
     else if (s === current) sceneLines.push(`(${here})`);
   }
   // Was schon im Prompt steht, muss nicht noch ins Verzeichnis (abrufbar bleibt es)
@@ -55,8 +55,8 @@ export function createAgent(data: PromptData, prompt: RenderablePrompt, result: 
     .map((g) => `${g.label}: ${g.names.join('; ')}`);
 
   const index = [
-    'Lookup tools: before you write, you may call read_scene and read_codex to check details this passage depends on (what happened, how something was described, how someone speaks). Look up only what you need, then write exactly what you were asked for: only the new text, starting where the existing text ends, without repeating anything that is already written and without mentioning the lookups.',
-    scenes.length ? `Scenes (read_scene takes the number):\n${sceneLines.join('\n')}` : '',
+    `Lookup tools: before you write, you may call read_scene and read_codex to check details this passage depends on (what happened, how something was described, how someone speaks). You get at most ${MAX_LOOKUP_ROUNDS} rounds of lookups, so request everything you need together. Look up only what you need, then write exactly what you were asked for: only the new text, starting where the existing text ends, without repeating anything that is already written and without mentioning the lookups.`,
+    scenes.length ? `Scenes (read_scene takes the number in brackets):\n${sceneLines.join('\n')}` : '',
     codexLines.length ? `Codex entries not already included in this prompt (read_codex takes the name):\n${codexLines.join('\n')}` : '',
   ]
     .filter(Boolean)

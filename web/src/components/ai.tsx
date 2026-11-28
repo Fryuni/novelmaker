@@ -7,6 +7,7 @@ import {
   defaultInputValue,
   formatCost,
   formatTokens,
+  MAX_LOOKUP_ROUNDS,
   REFERENCE_INPUT_KINDS,
   type CollectionModel,
   type CostEstimate,
@@ -943,7 +944,7 @@ function EstimateDetails({ e }: { e: CostEstimate }) {
               : t('Context window: {used} of {max} tokens', { used: formatTokens(used), max: formatTokens(e.contextLength) })}
           </div>
         )}
-        {e.agentic && <div className="font-medium text-amber-700 dark:text-amber-400">{t('Agentic mode: this is the minimum. Each round of lookups sends the prompt again, plus everything looked up so far.')}</div>}
+        {e.agentic && <div className="font-medium text-amber-700 dark:text-amber-400">{t('Agentic mode: this is the minimum. Each round of lookups (up to {n}) sends the prompt again, plus everything looked up so far.', { n: MAX_LOOKUP_ROUNDS })}</div>}
         <div>{t('Rough estimate (about 3.5 characters per token). Reasoning models also use thinking tokens, which count as output.')}</div>
       </div>
     </div>
@@ -1001,18 +1002,27 @@ export function AgenticToggle() {
 }
 
 /** Agentischer Modus: was das Modell nachgeschlagen hat. Immer sichtbar – unabhängig davon, ob das Nachdenken angezeigt wird. */
-export function Lookups({ items, className }: { items: string[]; className?: string }) {
+export function Lookups({ items, limit, className }: { items: string[]; limit?: boolean; className?: string }) {
   if (!items.length) return null;
   return (
     <div className={cn('flex gap-1.5 rounded-md border border-dashed border-stone-300 bg-stone-50 px-2 py-1 font-sans text-xs text-stone-500 dark:border-stone-700 dark:bg-stone-950/60 dark:text-stone-400', className)}>
       <Search className="mt-0.5 size-3.5 shrink-0" />
       <div className="min-w-0">
-        <span className="font-medium">{t('The AI looked up')}</span> <span className="text-stone-400">· {t('not part of the text')}</span>
-        <ul className="max-h-24 list-inside list-disc overflow-y-auto">
+        <span className="font-medium">
+          {t('The AI looked up')} ({items.length})
+        </span>{' '}
+        <span className="text-stone-400">· {t('not part of the text')}</span>
+        {/* halbe Zeile mehr: Der Anschnitt zeigt, dass die Liste weitergeht */}
+        <ul className="max-h-[6.5rem] list-inside list-disc overflow-y-auto">
           {items.map((x, i) => (
             <li key={i}>{x}</li>
           ))}
         </ul>
+        {limit && (
+          <div className="mt-0.5 text-amber-700 dark:text-amber-400">
+            {t('Limit of {n} lookup rounds reached — the AI had to write without looking up anything else.', { n: MAX_LOOKUP_ROUNDS })}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import type { ServerResponse } from 'node:http';
 import {
   WORDS_OPTION_NAMES,
   LENGTH_OPTION_NAMES,
+  MAX_LOOKUP_ROUNDS,
   estimateMessagesTokens,
   estimateTokens,
   t,
@@ -175,8 +176,8 @@ export interface RunOptions {
   signal: AbortSignal;
   /** Agentischer Modus: Werkzeuge zum Nachschlagen (aus prepareRender) */
   agent?: Agent;
-  /** 'tool': Das Modell hat nachgeschlagen (lookups: was) – der Text bis dahin war kein Manuskript */
-  onEvent?: (ev: StreamEvent | { type: 'tool'; lookups: string[] }) => void;
+  /** 'tool': Das Modell hat nachgeschlagen (lookups: was) – der Text bis dahin war kein Manuskript. limit: Die Runden sind aufgebraucht */
+  onEvent?: (ev: StreamEvent | { type: 'tool'; lookups: string[]; limit?: boolean }) => void;
 }
 
 export interface RunResult {
@@ -192,9 +193,6 @@ export interface RunResult {
   finish: string | null;
   durationMs: number;
 }
-
-/** So oft darf das Modell nachschlagen; danach muss es schreiben. */
-const MAX_LOOKUP_ROUNDS = 5;
 
 export async function runGeneration(o: RunOptions): Promise<RunResult> {
   const started = Date.now();
@@ -215,6 +213,13 @@ export async function runGeneration(o: RunOptions): Promise<RunResult> {
     for (let round = 0; ; round++) {
       // tool_choice statt die Werkzeuge wegzulassen: Anthropic verlangt die Liste, sobald der Verlauf Aufrufe enthält
       const last = round >= MAX_LOOKUP_ROUNDS;
+      if (last) {
+        // Ausdrücklich sagen – sonst wartet das Modell auf die nächste Runde und liefert Notizen statt Text
+        const stop = { role: 'user' as const, content: 'The lookup limit is reached: no more lookups are possible. Write the text now, exactly as instructed, with what you have.' };
+        messages.push(stop);
+        lookups.push(stop);
+        o.onEvent?.({ type: 'tool', lookups: [], limit: true });
+      }
       const params = o.agent ? { ...o.params, tools: o.agent.tools, ...(last ? { tool_choice: 'none' } : {}) } : o.params;
       const usage = { promptTokens: null as number | null, completionTokens: null as number | null, cost: null as number | null };
       const reasoningFrom = reasoning.length;

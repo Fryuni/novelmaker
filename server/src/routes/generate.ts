@@ -68,7 +68,7 @@ export function registerGenerateRoutes(app: FastifyInstance, ctx: AppContext) {
       onEvent: (ev) => {
         if (ev.type === 'delta') sse.send('delta', { text: ev.text });
         else if (ev.type === 'reasoning') sse.send('reasoning', { text: ev.text });
-        else if (ev.type === 'tool') sse.send('tool', { lookups: ev.lookups });
+        else if (ev.type === 'tool') sse.send('tool', { lookups: ev.lookups, limit: ev.limit });
       },
     });
     if (result.status === 'error') sse.send('error', { message: result.error, logId: result.logId });

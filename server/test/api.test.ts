@@ -460,7 +460,7 @@ describe('API', () => {
     // Verzeichnis (auch in der Vorschau): ohne verborgene Szene und ohne „nie“-Eintrag; was nach der aktuellen Szene kommt, ist markiert
     const prev = await api('POST', '/api/preview', payload);
     const system: string = prev.messages[0].content;
-    expect(system).toMatch(/\n1\. [^\n]*Hafen\n\(current scene; the scenes below come later in the story\)\n2\. [^\n]*Abreise/);
+    expect(system).toMatch(/\n\[1\] [^\n]*Hafen\n\(current scene; the scenes below come later in the story\)\n\[2\] [^\n]*Abreise/);
     expect(system).toContain('Location: Leuchtturm');
     expect(system).not.toContain('Verworfen');
     expect(system).not.toContain('Geheimakte');
@@ -504,6 +504,8 @@ describe('API', () => {
     const loop = await app.inject({ method: 'POST', url: '/api/generate', payload: { ...payload, model: { ...payload.model, modelId: 'test/agent-loop' } } });
     expect(lastLlmBody.tool_choice).toBe('none');
     expect(lastLlmBody.messages.filter((m: any) => m.role === 'tool')).toHaveLength(5 * 4);
+    expect(lastLlmBody.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('no more lookups') });
+    expect(sseEvents(loop.body).filter((e) => e.event === 'tool').at(-1)!.data).toEqual({ lookups: [], limit: true });
     expect(sseEvents(loop.body).find((e) => e.event === 'done')!.data.promptTokens).toBe(600);
   });
 

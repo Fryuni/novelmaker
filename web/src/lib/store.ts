@@ -104,6 +104,8 @@ export interface GenState {
   reasoning: string;
   /** Agentischer Modus: was das Modell nachgeschlagen hat */
   lookups: string[];
+  /** Die Nachschlagerunden waren aufgebraucht */
+  lookupLimit: boolean;
   error: string | null;
   warnings: RenderWarning[];
   cost: number | null;
@@ -139,6 +141,7 @@ export const useGen = create<GenStore>((set, get) => ({
           text: '',
           reasoning: '',
           lookups: [],
+          lookupLimit: false,
           error: null,
           warnings: [],
           cost: null,
@@ -178,7 +181,7 @@ export const useGen = create<GenStore>((set, get) => ({
               if (raf) cancelAnimationFrame(raf);
               flush();
               const cur = get().gens[key];
-              if (cur) update({ text: '', reasoning: cur.reasoning + (cur.text.trim() ? `${cur.text}\n` : ''), lookups: [...cur.lookups, ...data.lookups] });
+              if (cur) update({ text: '', reasoning: cur.reasoning + (cur.text.trim() ? `${cur.text}\n` : ''), lookups: [...cur.lookups, ...data.lookups], lookupLimit: cur.lookupLimit || !!data.limit });
             } else if (event === 'done') {
               if (raf) cancelAnimationFrame(raf);
               flush();
