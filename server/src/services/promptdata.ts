@@ -23,6 +23,7 @@ import { HttpError, parseJson, type DB } from '../db';
 import { listCodexForNovel, listSnippets } from '../repo/codex';
 import { getNovel, getSeries } from '../repo/novels';
 import { getPrompt, listComponents } from '../repo/prompts';
+import { createAgent, type Agent } from './agent';
 
 type Row = Record<string, any>;
 
@@ -154,6 +155,8 @@ export interface Prepared {
   result: RenderResult;
   components: PromptComponentData[];
   inputs: InputValues;
+  /** nur im agentischen Modus (Beat, Weiterschreiben) */
+  agent?: Agent;
 }
 
 export function prepareRender(db: DB, req: GenerateRequest & { chapterId?: string | null; context?: RefValue[] }): Prepared {
@@ -193,5 +196,7 @@ export function prepareRender(db: DB, req: GenerateRequest & { chapterId?: strin
       level: 'warning',
       message: t('The prompt doesn’t accept selected context (the “Choose context when running” block is off) — the selected context will be ignored.'),
     });
-  return { prompt, result, components, inputs };
+  // erweitert result.messages um das Verzeichnis – so zeigen es auch Vorschau und Schätzung
+  const agent = req.agentic && (req.kind === 'beat' || req.kind === 'continue') ? createAgent(data, prompt, result) : undefined;
+  return { prompt, result, components, inputs, agent };
 }

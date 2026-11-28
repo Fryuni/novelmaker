@@ -79,6 +79,8 @@ Un **beat** es un bloque de instrucciones dentro de la escena. Eliges el prompt,
 - **Guardar aparte** conserva la respuesta como variante numerada en un **marco** bajo el beat, para que puedas volver a intentarlo y comparar. Los marcos se pueden plegar, titular, disolver en texto normal o eliminar. Por defecto están *ocultos para la IA*: no se envían en los prompts, no se cuentan y no se exportan.
 - **Volver a generar** o **Descartar**.
 
+Activa **Agéntico** junto al modelo (en un beat o en *Seguir escribiendo*) para que la IA pueda consultar antes de escribir: recibe una lista de las escenas y entradas del códice de la novela y lee las que necesita. Las escenas ocultas para la IA y las entradas del códice con inclusión *Nunca* quedan fuera de su alcance. Cada consulta vuelve a enviar el prompt, así que cuesta más que la estimación mostrada, y el modelo debe admitir llamadas a herramientas (tool calls).
+
 ### El menú «/»
 
 <img src="docs/screenshots/slash-menu.png" alt="Menú de comandos tras escribir / en una línea vacía: Beat, Nota, Marco, Seguir escribiendo" width="560">

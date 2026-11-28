@@ -79,6 +79,8 @@ A **beat** is an instruction block inside the scene. You choose the prompt, the 
 - **Stash** keeps the answer as a numbered variant in a **frame** under the beat, so you can try again and compare. Frames can be collapsed, given a title, dissolved into normal text or deleted. By default they are *hidden from the AI*: not sent in prompts, not counted, not exported.
 - **Regenerate** or **Discard**.
 
+Switch on **Agentic** next to the model (in a beat or in *Continue writing*) to let the AI look things up before it writes: it gets a list of the novel's scenes and codex entries and can read the ones it needs. Scenes hidden from the AI and codex entries set to *Never* stay out of reach. Each lookup sends the prompt again, so a run costs more than the estimate shown, and the model has to support tool calls.
+
 ### The "/" menu
 
 <img src="docs/screenshots/slash-menu.png" alt="Command menu after typing / in an empty line: Beat, Note, Frame, Continue writing" width="560">

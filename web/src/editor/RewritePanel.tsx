@@ -4,6 +4,7 @@ import type { Editor } from '@tiptap/core';
 import { Archive, Check, RotateCcw, Sparkles, Square, X } from 'lucide-react';
 import { textToNodes, type GenerateRequest, type InputValues, type ModelRef } from '@novelmaker/shared';
 import {
+  AgenticToggle,
   CostLine,
   EstimateChip,
   EstimateHover,
@@ -251,6 +252,7 @@ function ContinueInner({ target, onClose }: { target: ContinueTarget; onClose: (
   const [promptId, setPromptId] = useTouched<string | null>(last.promptId);
   const [model, setModel] = useTouched<ModelRef | null>(last.model);
   const [inputs, setInputs] = useTouched<InputValues>(last.inputs);
+  const [agentic, setAgentic] = useTouched(last.agentic);
   const [instruction, setInstruction] = useState('');
   const prompt = useMemo(() => prompts?.find((p) => p.id === promptId) ?? null, [prompts, promptId]);
   const promptInputs = usePromptInputs(prompt);
@@ -271,13 +273,14 @@ function ContinueInner({ target, onClose }: { target: ContinueTarget; onClose: (
       beatsAfter: beatsAfterPos(ed, target.pos),
       sceneText: fullText(ed),
       inputs,
+      agentic,
     };
   };
-  const est = useCostEstimate(build, [promptId, model, inputs, instruction]);
+  const est = useCostEstimate(build, [promptId, model, inputs, agentic, instruction]);
   const generate = () => {
     const req = build();
     if (!req?.model) return toast.error(t('Please choose a prompt and a model.'));
-    void patchSettings({ lastSelections: { continue: { promptId: req.promptId, model: req.model, inputs } } }).catch(() => undefined);
+    void patchSettings({ lastSelections: { continue: { promptId: req.promptId, model: req.model, inputs, agentic } } }).catch(() => undefined);
     void start(genKey, req);
   };
   const accept = async () => {
@@ -310,6 +313,7 @@ function ContinueInner({ target, onClose }: { target: ContinueTarget; onClose: (
         <span className="text-sm font-semibold">{t('Continue writing')}</span>
         <PromptPicker types={['continue-writing']} value={promptId} onChange={setPromptId} />
         <ModelPicker value={model} onChange={setModel} />
+        <AgenticToggle value={agentic} onChange={setAgentic} />
         <InputsForm inputs={promptInputs} values={inputs} onChange={setInputs} novelId={target.novelId} compact />
         <div className="ml-auto flex items-center">
           <PreviewButton build={build} />

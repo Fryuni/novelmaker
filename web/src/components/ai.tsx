@@ -963,7 +963,24 @@ export function useLastSelection(tool: string, promptTypes: PromptType[], fallba
     promptId: validPrompt ?? fallback?.id ?? null,
     model: last?.model ?? defModel,
     inputs: last?.inputs ?? {},
+    agentic: last?.agentic ?? false,
   };
+}
+
+/** Schalter für den agentischen Modus (Beat, Weiterschreiben). Button statt Checkbox: Klicks auf Buttons lässt der Editor in Node-Views durch. */
+export function AgenticToggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <Button
+      size="xs"
+      variant={value ? 'primary' : 'ghost'}
+      aria-pressed={value}
+      icon={<Bot className="size-3.5" />}
+      onClick={() => onChange(!value)}
+      title={t('Agentic mode: the AI can look up other scenes and Codex entries before it writes. Each lookup sends the prompt again, so this costs more than the estimate shown.')}
+    >
+      {t('Agentic')}
+    </Button>
+  );
 }
 
 export function useTouched<T>(initial: T) {

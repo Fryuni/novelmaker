@@ -170,6 +170,12 @@ export const useGen = create<GenStore>((set, get) => ({
               if (event === 'delta') pending += data.text;
               else pendingReasoning += data.text;
               if (!raf) raf = requestAnimationFrame(flush);
+            } else if (event === 'tool') {
+              // Agentischer Modus: Das Modell hat nachgeschlagen – der bisherige Text war kein Manuskript
+              if (raf) cancelAnimationFrame(raf);
+              flush();
+              const cur = get().gens[key];
+              if (cur) update({ text: '', reasoning: `${cur.reasoning}${cur.text}\n${data.text}` });
             } else if (event === 'done') {
               if (raf) cancelAnimationFrame(raf);
               flush();

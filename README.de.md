@@ -79,6 +79,8 @@ Ein **Beat** ist ein Anweisungsblock in der Szene. Du wählst Prompt, Modell und
 - **Zwischenspeichern** legt die Antwort als nummerierte Variante in einem **Rahmen** unter dem Beat ab. So kannst du es noch einmal versuchen und vergleichen. Rahmen lassen sich einklappen, benennen, in normalen Text auflösen oder löschen. Standardmäßig sind sie *für die KI ausgeblendet*: nicht im Prompt, nicht in der Wortzahl, nicht im Export.
 - **Neu generieren** oder **Verwerfen**.
 
+Mit **Agentisch** neben dem Modell (im Beat oder beim *Weiterschreiben*) darf die KI vor dem Schreiben nachschlagen: Sie bekommt ein Verzeichnis der Szenen und Kodex-Einträge des Romans und liest, was sie braucht. Vor der KI verborgene Szenen und Kodex-Einträge mit Einbindung *Nie* bleiben unerreichbar. Jedes Nachschlagen schickt den Prompt erneut – das kostet mehr als die angezeigte Schätzung, und das Modell muss Werkzeugaufrufe (Tool Calls) unterstützen.
+
 ### Das „/“-Menü
 
 <img src="docs/screenshots/slash-menu.png" alt="Befehlsmenü nach Eingabe von / in einer leeren Zeile: Beat, Notiz, Rahmen, Weiterschreiben" width="560">

@@ -488,7 +488,7 @@ export interface AppSettings {
   /** Export/Kopieren: Szenen als Überschriften (Gliederung) statt mit „* * *“ getrennt */
   exportSceneHeadings: boolean;
   /** zuletzt genutzte Auswahl pro Werkzeug */
-  lastSelections: Record<string, { promptId?: string; model?: ModelRef; inputs?: InputValues }>;
+  lastSelections: Record<string, { promptId?: string; model?: ModelRef; inputs?: InputValues; agentic?: boolean }>;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -529,6 +529,8 @@ export interface GenerateRequest {
   sceneText?: string;
   inputs?: InputValues;
   pinnedCodexIds?: string[];
+  /** Agentischer Modus (Beat, Weiterschreiben): Das Modell darf andere Szenen und Kodex-Einträge nachschlagen */
+  agentic?: boolean;
   chatThreadId?: string;
   chatHistory?: ChatMessageData[];
 }

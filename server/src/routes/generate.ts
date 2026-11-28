@@ -62,11 +62,12 @@ export function registerGenerateRoutes(app: FastifyInstance, ctx: AppContext) {
       messages: prep.result.messages,
       params,
       outputLimit,
+      agent: prep.agent,
       log: { novelId: body.novelId, promptId: prep.prompt.id, promptName: prep.prompt.name, kind: body.kind },
       signal: sse.abort.signal,
       onEvent: (ev) => {
         if (ev.type === 'delta') sse.send('delta', { text: ev.text });
-        else if (ev.type === 'reasoning') sse.send('reasoning', { text: ev.text });
+        else if (ev.type === 'reasoning' || ev.type === 'tool') sse.send(ev.type, { text: ev.text });
       },
     });
     if (result.status === 'error') sse.send('error', { message: result.error, logId: result.logId });

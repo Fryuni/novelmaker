@@ -17,7 +17,8 @@ import type { DB } from '../db';
 import { collectionParams, createLog, finishLog, getProvider, findModel } from '../repo/llm';
 import { getPrompt } from '../repo/prompts';
 import { getAppSettings } from '../repo/settings';
-import { streamChat, type StreamEvent } from '../llm/client';
+import { streamChat, type ChatMessage, type StreamEvent } from '../llm/client';
+import type { Agent } from './agent';
 import { inputNumber, type Prepared } from './promptdata';
 
 export interface GenerationParams {
@@ -170,7 +171,10 @@ export interface RunOptions {
   outputLimit?: number | null;
   log: { novelId: string | null; promptId: string | null; promptName: string; kind: string };
   signal: AbortSignal;
-  onEvent?: (ev: StreamEvent) => void;
+  /** Agentischer Modus: Werkzeuge zum Nachschlagen (aus prepareRender) */
+  agent?: Agent;
+  /** 'tool': Das Modell hat nachgeschlagen – der bisherige Text war kein Manuskript und wandert samt `text` (eine Zeile je Aufruf) ins Nachdenken */
+  onEvent?: (ev: StreamEvent | { type: 'tool'; text: string }) => void;
 }
 
 export interface RunResult {
@@ -187,32 +191,71 @@ export interface RunResult {
   durationMs: number;
 }
 
+/** So oft darf das Modell nachschlagen; danach muss es schreiben. */
+const MAX_LOOKUP_ROUNDS = 5;
+
 export async function runGeneration(o: RunOptions): Promise<RunResult> {
   const started = Date.now();
   const logId = createLog(o.db, { ...o.log, providerId: o.provider.id, modelId: o.modelId, messages: o.messages, params: o.params });
   let text = '';
   let reasoning = '';
-  let promptTokens: number | null = null;
-  let completionTokens: number | null = null;
-  let cost: number | null = null;
+  // Summen über alle Runden (ohne Werkzeuge gibt es genau eine)
+  let promptTokens = 0;
+  let completionTokens = 0;
+  let cost: number | null = 0;
   let finish: string | null = null;
   let status: RunResult['status'] = 'ok';
   let error: string | null = null;
+  const messages: ChatMessage[] = [...o.messages];
   try {
-    for await (const ev of streamChat({ provider: o.provider, model: o.modelId, messages: o.messages, params: o.params, signal: o.signal })) {
-      if (ev.type === 'delta') text += ev.text;
-      else if (ev.type === 'reasoning') reasoning += ev.text;
-      else if (ev.type === 'usage') {
-        promptTokens = ev.promptTokens ?? promptTokens;
-        completionTokens = ev.completionTokens ?? completionTokens;
-        cost = ev.cost ?? cost;
-      } else if (ev.type === 'finish') finish = ev.reason;
-      o.onEvent?.(ev);
-      if (ev.type === 'delta' && o.outputLimit && estimateTokens(text) >= o.outputLimit) {
-        // Grenze für den sichtbaren Text erreicht: abbrechen (schließt die Verbindung zum Anbieter)
-        finish = 'length';
-        break;
+    for (let round = 0; ; round++) {
+      // tool_choice statt die Werkzeuge wegzulassen: Anthropic verlangt die Liste, sobald der Verlauf Aufrufe enthält
+      const last = round >= MAX_LOOKUP_ROUNDS;
+      const params = o.agent ? { ...o.params, tools: o.agent.tools, ...(last ? { tool_choice: 'none' } : {}) } : o.params;
+      const usage = { promptTokens: null as number | null, completionTokens: null as number | null, cost: null as number | null };
+      const reasoningFrom = reasoning.length;
+      let called: Extract<StreamEvent, { type: 'tool_calls' }> | null = null;
+      finish = null;
+      try {
+        for await (const ev of streamChat({ provider: o.provider, model: o.modelId, messages, params, signal: o.signal })) {
+          if (ev.type === 'delta') text += ev.text;
+          else if (ev.type === 'reasoning') reasoning += ev.text;
+          else if (ev.type === 'usage') {
+            usage.promptTokens = ev.promptTokens ?? usage.promptTokens;
+            usage.completionTokens = ev.completionTokens ?? usage.completionTokens;
+            usage.cost = ev.cost ?? usage.cost;
+          } else if (ev.type === 'finish') finish = ev.reason;
+          else if (ev.type === 'tool_calls') called = ev;
+          o.onEvent?.(ev);
+          if (ev.type === 'delta' && o.outputLimit && estimateTokens(text) >= o.outputLimit) {
+            // Grenze für den sichtbaren Text erreicht: abbrechen (schließt die Verbindung zum Anbieter)
+            finish = 'length';
+            break;
+          }
+        }
+      } finally {
+        // Der Verbrauch der Runde zählt auch bei Abbruch oder Fehler; ohne Angabe des Anbieters geschätzt
+        const pt = usage.promptTokens ?? estimateMessagesTokens(messages);
+        const ct = usage.completionTokens ?? estimateTokens(text) + estimateTokens(reasoning.slice(reasoningFrom));
+        const c = usage.cost ?? estimateCost(o.db, { providerId: o.provider.id, modelId: o.modelId }, pt, ct);
+        promptTokens += pt;
+        completionTokens += ct;
+        cost = cost == null || c == null ? null : cost + c;
       }
+      if (!o.agent || !called || last || finish === 'length') break;
+      const results = called.calls.map((c) => o.agent!.run(c));
+      messages.push({
+        role: 'assistant',
+        content: text || null,
+        tool_calls: called.calls,
+        ...(called.reasoningDetails.length ? { reasoning_details: called.reasoningDetails } : {}),
+      });
+      called.calls.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: results[i].content }));
+      // Was das Modell vor dem Nachschlagen sagt („Ich sehe kurz nach …“), gehört nicht ins Manuskript
+      const note = results.map((r) => `→ ${r.label}\n`).join('');
+      reasoning += `${text}\n${note}`;
+      text = '';
+      o.onEvent?.({ type: 'tool', text: note });
     }
   } catch (e) {
     if (o.signal.aborted || (e as Error).name === 'AbortError') status = 'aborted';
@@ -224,12 +267,9 @@ export async function runGeneration(o: RunOptions): Promise<RunResult> {
   // Der Anbieter hat bei max_tokens abgebrochen, bevor der sichtbare Text seine Grenze erreicht hat:
   // Das Nachdenken hat die Reserve aufgebraucht.
   if (finish === 'length' && o.outputLimit && estimateTokens(text) < o.outputLimit) finish = 'length-reasoning';
-  const pt = promptTokens ?? estimateMessagesTokens(o.messages);
-  const ct = completionTokens ?? estimateTokens(text) + estimateTokens(reasoning);
-  if (cost == null) cost = estimateCost(o.db, { providerId: o.provider.id, modelId: o.modelId }, pt, ct);
   const durationMs = Date.now() - started;
-  finishLog(o.db, logId, { response: text, reasoning, promptTokens: pt, completionTokens: ct, cost, durationMs, status, error });
-  return { text, reasoning, status, error, logId, promptTokens: pt, completionTokens: ct, cost, finish, durationMs };
+  finishLog(o.db, logId, { response: text, reasoning, promptTokens, completionTokens, cost, durationMs, status, error });
+  return { text, reasoning, status, error, logId, promptTokens, completionTokens, cost, finish, durationMs };
 }
 
 /** Server-Sent Events an den Browser. */

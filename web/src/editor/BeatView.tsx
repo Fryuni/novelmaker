@@ -3,6 +3,7 @@ import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/re
 import { Archive, Check, RotateCcw, Sparkles, Square, Trash2, X } from 'lucide-react';
 import { nodeText, textToNodes, type GenerateRequest, type InputValues, type ModelRef, type PMNode } from '@novelmaker/shared';
 import {
+  AgenticToggle,
   CostLine,
   EstimateChip,
   EstimateHover,
@@ -38,6 +39,7 @@ export function BeatView({ node, getPos, editor, deleteNode }: NodeViewProps) {
   const [promptId, setPromptId] = useTouched<string | null>(last.promptId);
   const [model, setModel] = useTouched<ModelRef | null>(last.model);
   const [inputs, setInputs] = useTouched<InputValues>(last.inputs);
+  const [agentic, setAgentic] = useTouched(last.agentic);
   const prompt = useMemo(() => prompts?.find((p) => p.id === promptId) ?? null, [prompts, promptId]);
   const promptInputs = usePromptInputs(prompt);
   const modelLabel = useModelLabel();
@@ -59,24 +61,25 @@ export function BeatView({ node, getPos, editor, deleteNode }: NodeViewProps) {
       beatsAfter: beatsAfterPos(editor, pos + size),
       sceneText: fullText(editor),
       inputs,
+      agentic,
     };
-  }, [getPos, editor, node, promptId, model, novelId, sceneId, inputs]);
+  }, [getPos, editor, node, promptId, model, novelId, sceneId, inputs, agentic]);
 
   // Kostenschätzung erst, wenn die Maus über den Beat fährt – eine Szene kann viele Beats haben
   const {
     estimate,
     loading: estimating,
     refresh: refreshEstimate,
-  } = useCostEstimate(buildRequest, [promptId, model, inputs, node.textContent], { auto: false });
+  } = useCostEstimate(buildRequest, [promptId, model, inputs, agentic, node.textContent], { auto: false });
 
   const generate = useCallback(() => {
     const req = buildRequest();
     if (!req) return toast.error(t('Please choose a prompt.'));
     if (!req.model) return toast.error(t('Please choose a model (Settings → Models).'));
     if (!req.message) return toast.error(t('The beat is empty — write in it what should happen.'));
-    void patchSettings({ lastSelections: { beat: { promptId: req.promptId, model: req.model, inputs } } }).catch(() => undefined);
+    void patchSettings({ lastSelections: { beat: { promptId: req.promptId, model: req.model, inputs, agentic } } }).catch(() => undefined);
     void start(genKey, req);
-  }, [buildRequest, start, genKey, inputs]);
+  }, [buildRequest, start, genKey, inputs, agentic]);
 
   useEffect(() => {
     const onGen = (e: Event) => {
@@ -122,6 +125,7 @@ export function BeatView({ node, getPos, editor, deleteNode }: NodeViewProps) {
       <div contentEditable={false} className="flex flex-wrap items-center gap-2 border-t border-amber-200/80 px-2 py-1.5 select-none dark:border-amber-800/50">
         <PromptPicker types={['scene-beat-completion']} value={promptId} onChange={setPromptId} className="max-w-48" />
         <ModelPicker value={model} onChange={setModel} />
+        <AgenticToggle value={agentic} onChange={setAgentic} />
         <InputsForm inputs={promptInputs} values={inputs} onChange={setInputs} novelId={novelId} compact />
         <div className="ml-auto flex items-center gap-1">
           <EstimateChip estimate={estimate} loading={estimating} onHover={refreshEstimate} className="mr-1" />

@@ -11,7 +11,7 @@ export function wordsToTokens(words: number): number {
   return Math.round(words * TOKENS_PER_WORD);
 }
 
-export function estimateMessagesTokens(messages: { content: string }[]): number {
+export function estimateMessagesTokens(messages: { content: string | null }[]): number {
   return messages.reduce((sum, m) => sum + estimateTokens(m.content) + 4, 0);
 }
 

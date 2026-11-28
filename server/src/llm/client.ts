@@ -80,16 +80,31 @@ export async function fetchModels(p: Provider): Promise<ProviderModel[]> {
     .sort((a: ProviderModel, b: ProviderModel) => a.id.localeCompare(b.id));
 }
 
+/** Werkzeugaufruf im OpenAI-Format – geht unverändert als tool_calls zurück an den Anbieter. */
+export interface ToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+
+/** Neben den gerenderten Prompt-Nachrichten: die Nachrichten einer Werkzeugrunde (agentischer Modus). */
+export type ChatMessage =
+  | RenderedMessage
+  | { role: 'assistant'; content: string | null; tool_calls: ToolCall[]; reasoning_details?: unknown[] }
+  | { role: 'tool'; tool_call_id: string; content: string };
+
 export type StreamEvent =
   | { type: 'delta'; text: string }
   | { type: 'reasoning'; text: string }
+  /** am Ende der Antwort; reasoningDetails muss der Anbieter (OpenRouter) mit dem Aufruf unverändert zurückbekommen */
+  | { type: 'tool_calls'; calls: ToolCall[]; reasoningDetails: unknown[] }
   | { type: 'usage'; promptTokens: number | null; completionTokens: number | null; cost: number | null }
   | { type: 'finish'; reason: string };
 
 export interface ChatRequest {
   provider: Provider;
   model: string;
-  messages: RenderedMessage[];
+  messages: ChatMessage[];
   params?: Record<string, unknown>;
   signal?: AbortSignal;
 }
@@ -122,8 +137,10 @@ export async function* streamChat(req: ChatRequest): AsyncGenerator<StreamEvent>
     // Server ignoriert stream=true
     const j = (await res.json()) as any;
     if (j.error) throw new LlmError(String(j.error.message ?? j.error));
-    const text = j.choices?.[0]?.message?.content ?? '';
+    const msg = j.choices?.[0]?.message;
+    const text = msg?.content ?? '';
     if (text) yield { type: 'delta', text };
+    if (msg?.tool_calls?.length) yield { type: 'tool_calls', calls: msg.tool_calls, reasoningDetails: msg.reasoning_details ?? [] };
     if (j.usage) yield { type: 'usage', promptTokens: j.usage.prompt_tokens ?? null, completionTokens: j.usage.completion_tokens ?? null, cost: j.usage.cost ?? null };
     return;
   }
@@ -136,8 +153,10 @@ export async function* streamChat(req: ChatRequest): AsyncGenerator<StreamEvent>
     });
   const decoder = new TextDecoder();
   let buf = '';
+  const calls: ToolCall[] = [];
+  const details: any[] = [];
   try {
-    for (;;) {
+    read: for (;;) {
       const { value, done } = await read();
       if (done) break;
       buf += decoder.decode(value, { stream: true });
@@ -148,7 +167,7 @@ export async function* streamChat(req: ChatRequest): AsyncGenerator<StreamEvent>
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim();
         if (!data) continue;
-        if (data === '[DONE]') return;
+        if (data === '[DONE]') break read;
         let j: any;
         try {
           j = JSON.parse(data);
@@ -162,6 +181,21 @@ export async function* streamChat(req: ChatRequest): AsyncGenerator<StreamEvent>
         const reasoning = delta.reasoning ?? delta.reasoning_content;
         if (typeof reasoning === 'string' && reasoning) yield { type: 'reasoning', text: reasoning };
         if (choice?.text && typeof choice.text === 'string') yield { type: 'delta', text: choice.text };
+        // Werkzeugaufrufe kommen in Stücken: Name und ID im ersten, die Argumente verteilt
+        for (const tc of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
+          const call = (calls[tc.index ?? 0] ??= { id: '', type: 'function', function: { name: '', arguments: '' } });
+          if (tc.id) call.id = tc.id;
+          if (tc.function?.name) call.function.name = tc.function.name;
+          call.function.arguments += tc.function?.arguments ?? '';
+        }
+        for (const d of Array.isArray(delta.reasoning_details) ? delta.reasoning_details : []) {
+          const last = details[details.length - 1];
+          // Textstücke desselben Blocks zusammensetzen – zurück muss der Block als Ganzes
+          if (d.type === 'reasoning.text' && last?.type === 'reasoning.text' && (last.index ?? 0) === (d.index ?? 0)) {
+            last.text = (last.text ?? '') + (d.text ?? '');
+            last.signature = last.signature || d.signature;
+          } else details.push({ ...d });
+        }
         if (choice?.finish_reason) yield { type: 'finish', reason: choice.finish_reason };
         if (j.usage)
           yield {
@@ -177,6 +211,9 @@ export async function* streamChat(req: ChatRequest): AsyncGenerator<StreamEvent>
     // damit der Anbieter aufhört zu generieren und nicht weiter abrechnet.
     await reader.cancel().catch(() => {});
   }
+  // manche lokale Server schicken keine ID – die Antwort des Werkzeugs braucht aber eine
+  const done = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${i}` }));
+  if (done.length) yield { type: 'tool_calls', calls: done, reasoningDetails: details };
 }
 
 /** Nicht streamend (für Hintergrund-Jobs): sammelt den Stream ein. */
