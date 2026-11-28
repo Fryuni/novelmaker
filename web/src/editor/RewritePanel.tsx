@@ -9,10 +9,12 @@ import {
   EstimateChip,
   EstimateHover,
   InputsForm,
+  Lookups,
   ModelPicker,
   PreviewButton,
   PromptPicker,
   ReasoningBox,
+  useAgentic,
   useCostEstimate,
   useLastSelection,
   useModelLabel,
@@ -252,7 +254,7 @@ function ContinueInner({ target, onClose }: { target: ContinueTarget; onClose: (
   const [promptId, setPromptId] = useTouched<string | null>(last.promptId);
   const [model, setModel] = useTouched<ModelRef | null>(last.model);
   const [inputs, setInputs] = useTouched<InputValues>(last.inputs);
-  const [agentic, setAgentic] = useTouched(last.agentic);
+  const agentic = useAgentic();
   const [instruction, setInstruction] = useState('');
   const prompt = useMemo(() => prompts?.find((p) => p.id === promptId) ?? null, [prompts, promptId]);
   const promptInputs = usePromptInputs(prompt);
@@ -280,7 +282,7 @@ function ContinueInner({ target, onClose }: { target: ContinueTarget; onClose: (
   const generate = () => {
     const req = build();
     if (!req?.model) return toast.error(t('Please choose a prompt and a model.'));
-    void patchSettings({ lastSelections: { continue: { promptId: req.promptId, model: req.model, inputs, agentic } } }).catch(() => undefined);
+    void patchSettings({ lastSelections: { continue: { promptId: req.promptId, model: req.model, inputs } } }).catch(() => undefined);
     void start(genKey, req);
   };
   const accept = async () => {
@@ -313,7 +315,7 @@ function ContinueInner({ target, onClose }: { target: ContinueTarget; onClose: (
         <span className="text-sm font-semibold">{t('Continue writing')}</span>
         <PromptPicker types={['continue-writing']} value={promptId} onChange={setPromptId} />
         <ModelPicker value={model} onChange={setModel} />
-        <AgenticToggle value={agentic} onChange={setAgentic} />
+        <AgenticToggle />
         <InputsForm inputs={promptInputs} values={inputs} onChange={setInputs} novelId={target.novelId} compact />
         <div className="ml-auto flex items-center">
           <PreviewButton build={build} />
@@ -325,6 +327,7 @@ function ContinueInner({ target, onClose }: { target: ContinueTarget; onClose: (
       <div className="p-3">
         <Textarea value={instruction} onChange={(e) => setInstruction(e.target.value)} rows={2} placeholder={t('Optional instruction (e.g. “Jack walks in”)…')} />
         {gen && <ReasoningBox reasoning={gen.reasoning} text={gen.text} streaming={streaming} className="mt-2" />}
+        {gen && <Lookups items={gen.lookups} className="mt-2" />}
         {gen && (
           <div className={cn('mt-2 max-h-72 overflow-y-auto font-serif text-[15px] leading-relaxed whitespace-pre-wrap', streaming && 'stream-cursor')}>{gen.text}</div>
         )}

@@ -5,7 +5,7 @@ import type { ToolCall } from '../llm/client';
 export interface Agent {
   /** Werkzeugbeschreibungen im OpenAI-Format */
   tools: unknown[];
-  /** label: Zeile für Anzeige und Protokoll; content: Antwort an das Modell */
+  /** label: was nachgeschlagen wurde, für die Anzeige; content: Antwort an das Modell */
   run(call: ToolCall): { label: string; content: string };
 }
 
@@ -29,8 +29,6 @@ const TOOLS = [
   },
 ];
 
-const HERE = 'current scene; the scenes below come later in the story';
-
 /**
  * Hängt das Verzeichnis der nachschlagbaren Szenen und Kodex-Einträge an die Systemnachricht und liefert die Werkzeuge dazu.
  * Vor der KI verborgene Szenen und Einträge mit Einbindung „nie“ gibt es für das Modell nicht – weder im Verzeichnis noch per Aufruf.
@@ -42,11 +40,12 @@ export function createAgent(data: PromptData, prompt: RenderablePrompt, result: 
   const scenes = env.scenes.filter((s) => !s.scene.hideFromAI && s.scene.text.trim());
   const entries = env.codex.filter((e) => e.inclusion !== 'never');
 
+  const here = current && scenes.some((s) => s.index > current.index) ? 'current scene; the scenes below come later in the story' : 'current scene';
   const sceneLines: string[] = [];
   for (const s of env.scenes) {
     const n = scenes.indexOf(s) + 1;
-    if (n) sceneLines.push(`${n}. ${env.sceneLabel(s)}${s === current ? ` (${HERE})` : ''}`);
-    else if (s === current) sceneLines.push(`(${HERE})`);
+    if (n) sceneLines.push(`${n}. ${env.sceneLabel(s)}${s === current ? ` (${here})` : ''}`);
+    else if (s === current) sceneLines.push(`(${here})`);
   }
   // Was schon im Prompt steht, muss nicht noch ins Verzeichnis (abrufbar bleibt es)
   const promptText = result.messages.map((m) => m.content).join('\n');
@@ -56,9 +55,9 @@ export function createAgent(data: PromptData, prompt: RenderablePrompt, result: 
     .map((g) => `${g.label}: ${g.names.join('; ')}`);
 
   const index = [
-    'Lookup tools: before you write, you may call read_scene and read_codex to check details this passage depends on (what happened, how something was described, how someone speaks). Look up only what you need, then write the passage as instructed. Never mention the lookups in your text.',
+    'Lookup tools: before you write, you may call read_scene and read_codex to check details this passage depends on (what happened, how something was described, how someone speaks). Look up only what you need, then write exactly what you were asked for: only the new text, starting where the existing text ends, without repeating anything that is already written and without mentioning the lookups.',
     scenes.length ? `Scenes (read_scene takes the number):\n${sceneLines.join('\n')}` : '',
-    codexLines.length ? `Codex entries not shown above (read_codex takes the name):\n${codexLines.join('\n')}` : '',
+    codexLines.length ? `Codex entries not already included in this prompt (read_codex takes the name):\n${codexLines.join('\n')}` : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -77,15 +76,15 @@ export function createAgent(data: PromptData, prompt: RenderablePrompt, result: 
       }
       if (call.function.name === 'read_scene') {
         const loc = scenes[Number(args.scene) - 1];
-        if (!loc) return { label: t('Scene not found'), content: `There is no scene ${String(args.scene)} in the scene index.` };
-        return { label: t('Read scene: {name}', { name: env.sceneLabel(loc) }), content: env.formatObj({ $kind: 'scene', id: loc.scene.id }, env.style) };
+        if (!loc) return { label: t('Scene {n} not found', { n: String(args.scene) }), content: `There is no scene ${String(args.scene)} in the scene index.` };
+        return { label: env.sceneLabel(loc), content: env.formatObj({ $kind: 'scene', id: loc.scene.id }, env.style) };
       }
       if (call.function.name === 'read_codex') {
         const name = String(args.name ?? '').trim();
         const key = name.toLowerCase();
         const e = entries.find((x) => x.name.trim().toLowerCase() === key) ?? entries.find((x) => x.aliases.some((a) => a.trim().toLowerCase() === key));
         if (!e) return { label: t('Codex entry “{name}” not found', { name }), content: `There is no Codex entry named "${name}".` };
-        return { label: t('Read Codex entry: {name}', { name: e.name }), content: env.formatCodex(e, env.style) };
+        return { label: e.name, content: env.formatCodex(e, env.style) };
       }
       return { label: call.function.name, content: `Unknown tool "${call.function.name}".` };
     },

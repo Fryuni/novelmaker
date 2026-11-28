@@ -102,6 +102,8 @@ export interface GenState {
   status: 'streaming' | 'done' | 'error' | 'aborted';
   text: string;
   reasoning: string;
+  /** Agentischer Modus: was das Modell nachgeschlagen hat */
+  lookups: string[];
   error: string | null;
   warnings: RenderWarning[];
   cost: number | null;
@@ -136,6 +138,7 @@ export const useGen = create<GenStore>((set, get) => ({
           status: 'streaming',
           text: '',
           reasoning: '',
+          lookups: [],
           error: null,
           warnings: [],
           cost: null,
@@ -175,7 +178,7 @@ export const useGen = create<GenStore>((set, get) => ({
               if (raf) cancelAnimationFrame(raf);
               flush();
               const cur = get().gens[key];
-              if (cur) update({ text: '', reasoning: `${cur.reasoning}${cur.text}\n${data.text}` });
+              if (cur) update({ text: '', reasoning: cur.reasoning + (cur.text.trim() ? `${cur.text}\n` : ''), lookups: [...cur.lookups, ...data.lookups] });
             } else if (event === 'done') {
               if (raf) cancelAnimationFrame(raf);
               flush();

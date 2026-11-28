@@ -453,7 +453,8 @@ export interface GenerationLog {
   kind: string;
   providerId: string | null;
   modelId: string;
-  messages: RenderedMessage[];
+  /** der Prompt; im agentischen Modus danach die Aufrufe des Modells und was es zurückbekam (role 'tool') */
+  messages: { role: MessageRole | 'tool'; content: string }[];
   params: Record<string, unknown>;
   response: string;
   /** Nachdenken des Modells, sofern der Anbieter es mitschickt */
@@ -488,7 +489,9 @@ export interface AppSettings {
   /** Export/Kopieren: Szenen als Überschriften (Gliederung) statt mit „* * *“ getrennt */
   exportSceneHeadings: boolean;
   /** zuletzt genutzte Auswahl pro Werkzeug */
-  lastSelections: Record<string, { promptId?: string; model?: ModelRef; inputs?: InputValues; agentic?: boolean }>;
+  lastSelections: Record<string, { promptId?: string; model?: ModelRef; inputs?: InputValues }>;
+  /** Agentischer Modus für Beats und Weiterschreiben: Das Modell darf andere Szenen und Kodex-Einträge nachschlagen */
+  agentic: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -505,6 +508,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   editorWidth: 720,
   exportSceneHeadings: true,
   lastSelections: {},
+  agentic: false,
 };
 
 /** Anfrage für eine Generierung bzw. Vorschau. */
@@ -573,6 +577,8 @@ export interface CostEstimate {
   pricing: { prompt: number; completion: number } | null;
   /** lokaler Server (Ollama, LM Studio, …) – kostenlos */
   local: boolean;
+  /** Agentischer Modus: Die Schätzung ist nur die Untergrenze, jede Nachschlagerunde schickt den Prompt erneut */
+  agentic?: boolean;
   promptCost: number | null;
   /** Eingabe + erwartete Ausgabe; null = Preis oder Antwortlänge unbekannt */
   cost: number | null;

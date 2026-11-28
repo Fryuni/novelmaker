@@ -214,11 +214,13 @@ export function finishLog(
     durationMs: number;
     status: string;
     error?: string | null;
+    /** nur wenn zum Prompt etwas dazukam (agentischer Modus) */
+    messages?: GenerationLog['messages'];
   },
 ) {
   db.prepare(
-    'UPDATE generation_logs SET response = ?, reasoning = ?, prompt_tokens = ?, completion_tokens = ?, cost = ?, duration_ms = ?, status = ?, error = ? WHERE id = ?',
-  ).run(data.response, data.reasoning ?? '', data.promptTokens, data.completionTokens, data.cost, data.durationMs, data.status, data.error ?? null, id);
+    'UPDATE generation_logs SET response = ?, reasoning = ?, prompt_tokens = ?, completion_tokens = ?, cost = ?, duration_ms = ?, status = ?, error = ?, messages = COALESCE(?, messages) WHERE id = ?',
+  ).run(data.response, data.reasoning ?? '', data.promptTokens, data.completionTokens, data.cost, data.durationMs, data.status, data.error ?? null, data.messages ? JSON.stringify(data.messages) : null, id);
   // Log auf 2000 Einträge begrenzen
   db.prepare('DELETE FROM generation_logs WHERE id NOT IN (SELECT id FROM generation_logs ORDER BY created_at DESC LIMIT 2000)').run();
 }

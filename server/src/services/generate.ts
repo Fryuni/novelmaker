@@ -9,6 +9,7 @@ import {
   wordsToTokens,
   type CostEstimate,
   type GenerateRequest,
+  type GenerationLog,
   type ModelRef,
   type Provider,
   type RenderedMessage,
@@ -154,6 +155,7 @@ export function estimateGeneration(db: DB, req: GenerateRequest, prep: Prepared,
     maxCompletionTokens,
     pricing,
     local,
+    agentic: !!prep.agent,
     promptCost,
     cost: pricing && completionTokens != null ? promptCost! + completionTokens * pricing.completion : null,
     maxCost: pricing && maxCompletionTokens ? promptCost! + maxCompletionTokens * pricing.completion : null,
@@ -173,8 +175,8 @@ export interface RunOptions {
   signal: AbortSignal;
   /** Agentischer Modus: Werkzeuge zum Nachschlagen (aus prepareRender) */
   agent?: Agent;
-  /** 'tool': Das Modell hat nachgeschlagen – der bisherige Text war kein Manuskript und wandert samt `text` (eine Zeile je Aufruf) ins Nachdenken */
-  onEvent?: (ev: StreamEvent | { type: 'tool'; text: string }) => void;
+  /** 'tool': Das Modell hat nachgeschlagen (lookups: was) – der Text bis dahin war kein Manuskript */
+  onEvent?: (ev: StreamEvent | { type: 'tool'; lookups: string[] }) => void;
 }
 
 export interface RunResult {
@@ -202,11 +204,13 @@ export async function runGeneration(o: RunOptions): Promise<RunResult> {
   // Summen über alle Runden (ohne Werkzeuge gibt es genau eine)
   let promptTokens = 0;
   let completionTokens = 0;
-  let cost: number | null = 0;
+  let cost: number | null = null;
   let finish: string | null = null;
   let status: RunResult['status'] = 'ok';
   let error: string | null = null;
   const messages: ChatMessage[] = [...o.messages];
+  // fürs Protokoll: Aufrufe des Modells und was es zurückbekam
+  const lookups: GenerationLog['messages'] = [];
   try {
     for (let round = 0; ; round++) {
       // tool_choice statt die Werkzeuge wegzulassen: Anthropic verlangt die Liste, sobald der Verlauf Aufrufe enthält
@@ -240,7 +244,7 @@ export async function runGeneration(o: RunOptions): Promise<RunResult> {
         const c = usage.cost ?? estimateCost(o.db, { providerId: o.provider.id, modelId: o.modelId }, pt, ct);
         promptTokens += pt;
         completionTokens += ct;
-        cost = cost == null || c == null ? null : cost + c;
+        if (c != null) cost = (cost ?? 0) + c;
       }
       if (!o.agent || !called || last || finish === 'length') break;
       const results = called.calls.map((c) => o.agent!.run(c));
@@ -251,11 +255,11 @@ export async function runGeneration(o: RunOptions): Promise<RunResult> {
         ...(called.reasoningDetails.length ? { reasoning_details: called.reasoningDetails } : {}),
       });
       called.calls.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: results[i].content }));
+      lookups.push({ role: 'assistant', content: [text, ...called.calls.map((c) => `→ ${c.function.name}(${c.function.arguments})`)].filter(Boolean).join('\n') });
+      for (const r of results) lookups.push({ role: 'tool', content: r.content });
       // Was das Modell vor dem Nachschlagen sagt („Ich sehe kurz nach …“), gehört nicht ins Manuskript
-      const note = results.map((r) => `→ ${r.label}\n`).join('');
-      reasoning += `${text}\n${note}`;
       text = '';
-      o.onEvent?.({ type: 'tool', text: note });
+      o.onEvent?.({ type: 'tool', lookups: results.map((r) => r.label) });
     }
   } catch (e) {
     if (o.signal.aborted || (e as Error).name === 'AbortError') status = 'aborted';
@@ -268,7 +272,7 @@ export async function runGeneration(o: RunOptions): Promise<RunResult> {
   // Das Nachdenken hat die Reserve aufgebraucht.
   if (finish === 'length' && o.outputLimit && estimateTokens(text) < o.outputLimit) finish = 'length-reasoning';
   const durationMs = Date.now() - started;
-  finishLog(o.db, logId, { response: text, reasoning, promptTokens, completionTokens, cost, durationMs, status, error });
+  finishLog(o.db, logId, { response: text, reasoning, promptTokens, completionTokens, cost, durationMs, status, error, messages: lookups.length ? [...o.messages, ...lookups] : undefined });
   return { text, reasoning, status, error, logId, promptTokens, completionTokens, cost, finish, durationMs };
 }
 

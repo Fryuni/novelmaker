@@ -464,13 +464,18 @@ describe('API', () => {
     expect(system).toContain('Location: Leuchtturm');
     expect(system).not.toContain('Verworfen');
     expect(system).not.toContain('Geheimakte');
+    expect(prev.estimate.agentic).toBe(true);
+    // ausgeschaltet: kein Verzeichnis, keine Werkzeuge
     const plain = await api('POST', '/api/preview', { ...payload, agentic: false });
     expect(plain.messages[0].content).not.toContain('read_scene');
+    await app.inject({ method: 'POST', url: '/api/generate', payload: { ...payload, agentic: false } });
+    expect(lastLlmBody.tools).toBeUndefined();
+    expect(lastLlmBody.messages).toHaveLength(plain.messages.length);
 
     const res = await app.inject({ method: 'POST', url: '/api/generate', payload });
     const events = sseEvents(res.body);
     const tool = events.findIndex((e) => e.event === 'tool');
-    expect(events[tool].data.text).toContain('Hafen');
+    expect(events[tool].data.lookups).toEqual([expect.stringContaining('Hafen'), 'Leuchtturm', 'Kodex-Eintrag „Geheimakte“ nicht gefunden', expect.stringContaining('Abreise')]);
     // Nur was nach dem Nachschlagen kommt, ist Manuskript
     const deltas = (list: typeof events) => list.filter((e) => e.event === 'delta').map((e) => e.data.text).join('');
     expect(deltas(events.slice(0, tool))).toBe('Ich sehe kurz nach. ');
@@ -484,11 +489,16 @@ describe('API', () => {
     expect(results[1].content).toContain('Steht seit 1870 auf der Klippe.'); // über den Alias
     expect(results[2].content).toBe('There is no Codex entry named "Geheimakte".'); // „nie“ = gibt es nicht
     expect(results[3].content).toContain('Sie fuhr wieder ab.'); // die verborgene Szene hat keine Nummer
-    // Verbrauch beider Runden; im Protokoll steht das Geplauder samt Aufrufen beim Nachdenken
-    expect(events.find((e) => e.event === 'done')!.data.promptTokens).toBe(200);
-    const logs = await api('GET', '/api/logs');
-    expect(logs[0].response).toBe('Hallo Welt. 1. Erster Beat\n2. Zweiter Beat');
-    expect(logs[0].reasoning).toMatch(/^Ich sehe kurz nach\. \n→ [^\n]*Hafen\n/);
+    // Verbrauch beider Runden; im Protokoll stehen nach dem Prompt die Aufrufe (samt Geplauder) und die Antworten
+    const done = events.find((e) => e.event === 'done')!.data;
+    expect(done.promptTokens).toBe(200);
+    expect(done.cost).toBeCloseTo(2 * (100 * 0.000001 + 20 * 0.000002));
+    const log = await api('GET', `/api/logs/${done.logId}`);
+    expect(log.kind).toBe('beat · agentic');
+    expect(log.response).toBe('Hallo Welt. 1. Erster Beat\n2. Zweiter Beat');
+    expect(log.messages.slice(prev.messages.length).map((m: any) => m.role)).toEqual(['assistant', 'tool', 'tool', 'tool', 'tool']);
+    expect(log.messages[prev.messages.length].content).toBe('Ich sehe kurz nach. \n→ read_scene({"scene":1})\n→ read_codex({"name":"turm"})\n→ read_codex({"name":"Geheimakte"})\n→ read_scene({"scene":2})');
+    expect(log.messages.at(-1).content).toContain('Sie fuhr wieder ab.');
 
     // Schlägt das Modell immer weiter nach, zwingt tool_choice es nach fünf Runden zum Schreiben
     const loop = await app.inject({ method: 'POST', url: '/api/generate', payload: { ...payload, model: { ...payload.model, modelId: 'test/agent-loop' } } });

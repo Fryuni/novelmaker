@@ -23,8 +23,9 @@ import {
   type RefValue,
 } from '@novelmaker/shared';
 import { api } from '../lib/api';
+import { toast } from '../lib/store';
 import { N_, t, tn } from '../lib/i18n';
-import { useCodex, useCollections, useOutline, usePrompts, useProviders, useSettings, useSnippets } from '../lib/queries';
+import { patchSettings, useCodex, useCollections, useOutline, usePrompts, useProviders, useSettings, useSnippets } from '../lib/queries';
 import { Badge, Button, cn, Modal, Popover, Select, Spinner, Tabs, Textarea, Input } from './ui';
 
 // ---------------------------------------------------------------- Modelle
@@ -578,6 +579,12 @@ export function PreviewContent({ data }: { data: PreviewResult & { params?: Reco
         {data.params && Object.keys(data.params).length > 0 && <Badge tone="sky">{t('Parameters: {params}', { params: JSON.stringify(data.params) })}</Badge>}
       </div>
       <WarningsList warnings={data.warnings} />
+      {data.estimate?.agentic && (
+        <div className="flex gap-1.5 rounded-md border border-dashed border-stone-300 px-2 py-1.5 text-sm text-stone-600 dark:border-stone-700 dark:text-stone-300">
+          <Search className="mt-0.5 size-4 shrink-0" />
+          {t('Agentic mode is on: the AI can read the scenes and Codex entries listed at the end of the system message before it writes. What it looks up is added to this prompt, and the cost shown is the minimum.')}
+        </div>
+      )}
       {data.codex.length > 0 && (
         <details className="rounded-md border border-stone-200 p-2 text-sm dark:border-stone-800">
           <summary className="cursor-pointer font-medium">{t('Codex selection ({n} included)', { n: data.codex.filter((c) => c.included).length })}</summary>
@@ -781,8 +788,9 @@ export function estimateLabel(e: CostEstimate, withTokens = false): string {
     ? t('≈ {n} tokens', { n: formatTokens(e.promptTokens) })
     : t('≈ {n} tok.', { n: formatTokens(e.promptTokens + (e.completionTokens ?? 0)) });
   const cost = e.local ? t('local') : e.cost != null ? `≈ ${formatCost(e.cost)}` : e.promptCost != null ? `≥ ${formatCost(e.promptCost)}` : null;
-  if (!cost) return tok;
-  return withTokens || e.local ? `${tok} · ${cost}` : cost;
+  const label = !cost ? tok : withTokens || e.local ? `${tok} · ${cost}` : cost;
+  // agentisch: nur die Untergrenze – jede Nachschlagerunde schickt den Prompt erneut
+  return e.agentic ? label.replaceAll('≈', '≥') : label;
 }
 
 /** Hülle um „Generieren“ o. Ä.: beim Drüberfahren die Schätzung aktualisieren und Details zeigen. */
@@ -935,6 +943,7 @@ function EstimateDetails({ e }: { e: CostEstimate }) {
               : t('Context window: {used} of {max} tokens', { used: formatTokens(used), max: formatTokens(e.contextLength) })}
           </div>
         )}
+        {e.agentic && <div className="font-medium text-amber-700 dark:text-amber-400">{t('Agentic mode: this is the minimum. Each round of lookups sends the prompt again, plus everything looked up so far.')}</div>}
         <div>{t('Rough estimate (about 3.5 characters per token). Reasoning models also use thinking tokens, which count as output.')}</div>
       </div>
     </div>
@@ -963,23 +972,49 @@ export function useLastSelection(tool: string, promptTypes: PromptType[], fallba
     promptId: validPrompt ?? fallback?.id ?? null,
     model: last?.model ?? defModel,
     inputs: last?.inputs ?? {},
-    agentic: last?.agentic ?? false,
   };
 }
 
-/** Schalter für den agentischen Modus (Beat, Weiterschreiben). Button statt Checkbox: Klicks auf Buttons lässt der Editor in Node-Views durch. */
-export function AgenticToggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+/** Agentischer Modus: eine Einstellung für Beats und Weiterschreiben – gilt sofort und überall. */
+export function useAgentic(): boolean {
+  return !!useSettings().data?.agentic;
+}
+
+/** Schalter für den agentischen Modus. Button statt Checkbox: Klicks auf Buttons lässt der Editor in Node-Views durch. */
+export function AgenticToggle() {
+  const on = useAgentic();
   return (
     <Button
       size="xs"
-      variant={value ? 'primary' : 'ghost'}
-      aria-pressed={value}
-      icon={<Bot className="size-3.5" />}
-      onClick={() => onChange(!value)}
-      title={t('Agentic mode: the AI can look up other scenes and Codex entries before it writes. Each lookup sends the prompt again, so this costs more than the estimate shown.')}
+      variant="ghost"
+      aria-pressed={on}
+      className={cn(on && 'bg-amber-100 text-amber-900 hover:bg-amber-200 dark:bg-amber-900/50 dark:text-amber-100 dark:hover:bg-amber-900/70')}
+      icon={<Search className="size-3.5" />}
+      onClick={() => void patchSettings({ agentic: !on }).catch(toast.error)}
+      title={t(
+        'Agentic mode: before it writes, the AI can look up other scenes and Codex entries. Applies to all beats and to “Continue writing”. Each round of lookups sends the prompt again, so a run can cost several times the estimate.',
+      )}
     >
-      {t('Agentic')}
+      {on ? t('Agentic: on') : t('Agentic: off')}
     </Button>
+  );
+}
+
+/** Agentischer Modus: was das Modell nachgeschlagen hat. Immer sichtbar – unabhängig davon, ob das Nachdenken angezeigt wird. */
+export function Lookups({ items, className }: { items: string[]; className?: string }) {
+  if (!items.length) return null;
+  return (
+    <div className={cn('flex gap-1.5 rounded-md border border-dashed border-stone-300 bg-stone-50 px-2 py-1 font-sans text-xs text-stone-500 dark:border-stone-700 dark:bg-stone-950/60 dark:text-stone-400', className)}>
+      <Search className="mt-0.5 size-3.5 shrink-0" />
+      <div className="min-w-0">
+        <span className="font-medium">{t('The AI looked up')}</span> <span className="text-stone-400">· {t('not part of the text')}</span>
+        <ul className="max-h-24 list-inside list-disc overflow-y-auto">
+          {items.map((x, i) => (
+            <li key={i}>{x}</li>
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }
 
