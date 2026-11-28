@@ -1,10 +1,12 @@
 // Agentischer Modus: Das Modell darf andere Szenen und Kodex-Einträge nachschlagen, bevor es schreibt.
-import { CODEX_TYPES, cleanupText, MAX_LOOKUP_ROUNDS, RenderEnv, t, type PromptData, type RenderablePrompt, type RenderResult } from '@novelmaker/shared';
+import { CODEX_TYPES, cleanupText, RenderEnv, t, type PromptData, type RenderablePrompt, type RenderResult } from '@novelmaker/shared';
 import type { ToolCall } from '../llm/client';
 
 export interface Agent {
   /** Werkzeugbeschreibungen im OpenAI-Format */
   tools: unknown[];
+  /** So viele Runden darf das Modell nachschlagen */
+  rounds: number;
   /** label: was nachgeschlagen wurde, für die Anzeige; content: Antwort an das Modell */
   run(call: ToolCall): { label: string; content: string };
 }
@@ -33,7 +35,7 @@ const TOOLS = [
  * Hängt das Verzeichnis der nachschlagbaren Szenen und Kodex-Einträge an die Systemnachricht und liefert die Werkzeuge dazu.
  * Vor der KI verborgene Szenen und Einträge mit Einbindung „nie“ gibt es für das Modell nicht – weder im Verzeichnis noch per Aufruf.
  */
-export function createAgent(data: PromptData, prompt: RenderablePrompt, result: RenderResult): Agent {
+export function createAgent(data: PromptData, prompt: RenderablePrompt, result: RenderResult, rounds: number): Agent {
   const env = new RenderEnv(data, prompt.type, prompt);
   const current = env.currentLoc();
   // leere Szenen: nichts zu lesen
@@ -55,7 +57,7 @@ export function createAgent(data: PromptData, prompt: RenderablePrompt, result: 
     .map((g) => `${g.label}: ${g.names.join('; ')}`);
 
   const index = [
-    `Lookup tools: before you write, you may call read_scene and read_codex to check details this passage depends on (what happened, how something was described, how someone speaks). You get at most ${MAX_LOOKUP_ROUNDS} rounds of lookups, so request everything you need together. Look up only what you need, then write exactly what you were asked for: only the new text, starting where the existing text ends, without repeating anything that is already written and without mentioning the lookups.`,
+    `Lookup tools: before you write, you may call read_scene and read_codex to check details this passage depends on (what happened, how something was described, how someone speaks). You get at most ${rounds} ${rounds === 1 ? 'round' : 'rounds'} of lookups, so request everything you need together. Look up only what you need, then write exactly what you were asked for: only the new text, starting where the existing text ends, without repeating anything that is already written and without mentioning the lookups.`,
     scenes.length ? `Scenes (read_scene takes the number in brackets):\n${sceneLines.join('\n')}` : '',
     codexLines.length ? `Codex entries not already included in this prompt (read_codex takes the name):\n${codexLines.join('\n')}` : '',
   ]
@@ -67,6 +69,7 @@ export function createAgent(data: PromptData, prompt: RenderablePrompt, result: 
 
   return {
     tools: TOOLS,
+    rounds,
     run(call) {
       let args: Record<string, unknown> = {};
       try {

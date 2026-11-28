@@ -505,8 +505,16 @@ describe('API', () => {
     expect(lastLlmBody.tool_choice).toBe('none');
     expect(lastLlmBody.messages.filter((m: any) => m.role === 'tool')).toHaveLength(5 * 4);
     expect(lastLlmBody.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('no more lookups') });
-    expect(sseEvents(loop.body).filter((e) => e.event === 'tool').at(-1)!.data).toEqual({ lookups: [], limit: true });
+    expect(sseEvents(loop.body).filter((e) => e.event === 'tool').at(-1)!.data).toEqual({ lookups: [], limit: 5 });
     expect(sseEvents(loop.body).find((e) => e.event === 'done')!.data.promptTokens).toBe(600);
+
+    // Die Rundenzahl ist eine Einstellung
+    await api('PATCH', '/api/settings', { lookupRounds: 2 });
+    expect((await api('POST', '/api/preview', payload)).messages[0].content).toContain('at most 2 rounds of lookups');
+    const short = await app.inject({ method: 'POST', url: '/api/generate', payload: { ...payload, model: { ...payload.model, modelId: 'test/agent-loop' } } });
+    expect(lastLlmBody.messages.filter((m: any) => m.role === 'tool')).toHaveLength(2 * 4);
+    expect(sseEvents(short.body).filter((e) => e.event === 'tool').at(-1)!.data).toEqual({ lookups: [], limit: 2 });
+    await api('PATCH', '/api/settings', { lookupRounds: 5 });
   });
 
   it('„Words“ begrenzt nur den sichtbaren Text – das Nachdenken zählt nicht mit', async () => {

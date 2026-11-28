@@ -492,6 +492,8 @@ export interface AppSettings {
   lastSelections: Record<string, { promptId?: string; model?: ModelRef; inputs?: InputValues }>;
   /** Agentischer Modus für Beats und Weiterschreiben: Das Modell darf andere Szenen und Kodex-Einträge nachschlagen */
   agentic: boolean;
+  /** Agentischer Modus: So viele Runden darf das Modell nachschlagen; danach muss es schreiben. */
+  lookupRounds: number;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -509,10 +511,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   exportSceneHeadings: true,
   lastSelections: {},
   agentic: false,
+  lookupRounds: 5,
 };
-
-/** Agentischer Modus: So viele Runden darf das Modell nachschlagen; danach muss es schreiben. */
-export const MAX_LOOKUP_ROUNDS = 5;
 
 /** Anfrage für eine Generierung bzw. Vorschau. */
 export interface GenerateRequest {

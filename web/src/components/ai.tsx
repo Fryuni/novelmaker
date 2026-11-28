@@ -7,7 +7,6 @@ import {
   defaultInputValue,
   formatCost,
   formatTokens,
-  MAX_LOOKUP_ROUNDS,
   REFERENCE_INPUT_KINDS,
   type CollectionModel,
   type CostEstimate,
@@ -902,6 +901,7 @@ const BASIS_NOTE: Record<NonNullable<CostEstimate['completionBasis']>, (e: CostE
 };
 
 function EstimateDetails({ e }: { e: CostEstimate }) {
+  const { data: settings } = useSettings();
   const perM = (usd: number) => `${(usd * 1e6).toFixed(usd * 1e6 < 1 ? 3 : 2)} $`;
   const used = e.promptTokens + (e.maxCompletionTokens ?? e.completionTokens ?? 0);
   const tooBig = e.contextLength != null && used > e.contextLength;
@@ -944,7 +944,7 @@ function EstimateDetails({ e }: { e: CostEstimate }) {
               : t('Context window: {used} of {max} tokens', { used: formatTokens(used), max: formatTokens(e.contextLength) })}
           </div>
         )}
-        {e.agentic && <div className="font-medium text-amber-700 dark:text-amber-400">{t('Agentic mode: this is the minimum. Each round of lookups (up to {n}) sends the prompt again, plus everything looked up so far.', { n: MAX_LOOKUP_ROUNDS })}</div>}
+        {e.agentic && <div className="font-medium text-amber-700 dark:text-amber-400">{t('Agentic mode: this is the minimum. Each round of lookups (up to {n}) sends the prompt again, plus everything looked up so far.', { n: settings?.lookupRounds ?? 5 })}</div>}
         <div>{t('Rough estimate (about 3.5 characters per token). Reasoning models also use thinking tokens, which count as output.')}</div>
       </div>
     </div>
@@ -1002,7 +1002,7 @@ export function AgenticToggle() {
 }
 
 /** Agentischer Modus: was das Modell nachgeschlagen hat. Immer sichtbar – unabhängig davon, ob das Nachdenken angezeigt wird. */
-export function Lookups({ items, limit, className }: { items: string[]; limit?: boolean; className?: string }) {
+export function Lookups({ items, limit, className }: { items: string[]; limit?: number; className?: string }) {
   if (!items.length) return null;
   return (
     <div className={cn('flex gap-1.5 rounded-md border border-dashed border-stone-300 bg-stone-50 px-2 py-1 font-sans text-xs text-stone-500 dark:border-stone-700 dark:bg-stone-950/60 dark:text-stone-400', className)}>
@@ -1018,9 +1018,9 @@ export function Lookups({ items, limit, className }: { items: string[]; limit?: 
             <li key={i}>{x}</li>
           ))}
         </ul>
-        {limit && (
+        {!!limit && (
           <div className="mt-0.5 text-amber-700 dark:text-amber-400">
-            {t('Limit of {n} lookup rounds reached — the AI had to write without looking up anything else.', { n: MAX_LOOKUP_ROUNDS })}
+            {t('Limit of {n} lookup rounds reached — the AI had to write without looking up anything else.', { n: limit })}
           </div>
         )}
       </div>

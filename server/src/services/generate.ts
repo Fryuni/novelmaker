@@ -3,7 +3,6 @@ import type { ServerResponse } from 'node:http';
 import {
   WORDS_OPTION_NAMES,
   LENGTH_OPTION_NAMES,
-  MAX_LOOKUP_ROUNDS,
   estimateMessagesTokens,
   estimateTokens,
   t,
@@ -176,8 +175,8 @@ export interface RunOptions {
   signal: AbortSignal;
   /** Agentischer Modus: Werkzeuge zum Nachschlagen (aus prepareRender) */
   agent?: Agent;
-  /** 'tool': Das Modell hat nachgeschlagen (lookups: was) – der Text bis dahin war kein Manuskript. limit: Die Runden sind aufgebraucht */
-  onEvent?: (ev: StreamEvent | { type: 'tool'; lookups: string[]; limit?: boolean }) => void;
+  /** 'tool': Das Modell hat nachgeschlagen (lookups: was) – der Text bis dahin war kein Manuskript. limit: Die Runden (so viele) sind aufgebraucht */
+  onEvent?: (ev: StreamEvent | { type: 'tool'; lookups: string[]; limit?: number }) => void;
 }
 
 export interface RunResult {
@@ -212,13 +211,13 @@ export async function runGeneration(o: RunOptions): Promise<RunResult> {
   try {
     for (let round = 0; ; round++) {
       // tool_choice statt die Werkzeuge wegzulassen: Anthropic verlangt die Liste, sobald der Verlauf Aufrufe enthält
-      const last = round >= MAX_LOOKUP_ROUNDS;
+      const last = !!o.agent && round >= o.agent.rounds;
       if (last) {
         // Ausdrücklich sagen – sonst wartet das Modell auf die nächste Runde und liefert Notizen statt Text
         const stop = { role: 'user' as const, content: 'The lookup limit is reached: no more lookups are possible. Write the text now, exactly as instructed, with what you have.' };
         messages.push(stop);
         lookups.push(stop);
-        o.onEvent?.({ type: 'tool', lookups: [], limit: true });
+        o.onEvent?.({ type: 'tool', lookups: [], limit: o.agent!.rounds });
       }
       const params = o.agent ? { ...o.params, tools: o.agent.tools, ...(last ? { tool_choice: 'none' } : {}) } : o.params;
       const usage = { promptTokens: null as number | null, completionTokens: null as number | null, cost: null as number | null };
