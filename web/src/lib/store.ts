@@ -102,6 +102,10 @@ export interface GenState {
   status: 'streaming' | 'done' | 'error' | 'aborted';
   text: string;
   reasoning: string;
+  /** Agentischer Modus: was das Modell nachgeschlagen hat */
+  lookups: string[];
+  /** Die Nachschlagerunden (so viele) waren aufgebraucht; 0: nicht erreicht */
+  lookupLimit: number;
   error: string | null;
   warnings: RenderWarning[];
   cost: number | null;
@@ -136,6 +140,8 @@ export const useGen = create<GenStore>((set, get) => ({
           status: 'streaming',
           text: '',
           reasoning: '',
+          lookups: [],
+          lookupLimit: 0,
           error: null,
           warnings: [],
           cost: null,
@@ -170,6 +176,12 @@ export const useGen = create<GenStore>((set, get) => ({
               if (event === 'delta') pending += data.text;
               else pendingReasoning += data.text;
               if (!raf) raf = requestAnimationFrame(flush);
+            } else if (event === 'tool') {
+              // Agentischer Modus: Das Modell hat nachgeschlagen – der bisherige Text war kein Manuskript
+              if (raf) cancelAnimationFrame(raf);
+              flush();
+              const cur = get().gens[key];
+              if (cur) update({ text: '', reasoning: cur.reasoning + (cur.text.trim() ? `${cur.text}\n` : ''), lookups: [...cur.lookups, ...data.lookups], lookupLimit: data.limit || cur.lookupLimit });
             } else if (event === 'done') {
               if (raf) cancelAnimationFrame(raf);
               flush();

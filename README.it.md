@@ -79,6 +79,8 @@ Un **beat** è un blocco di istruzioni dentro la scena. Scegli il prompt, il mod
 - **Metti da parte** conserva la risposta come variante numerata in un **riquadro** sotto il beat, così puoi riprovare e confrontare. I riquadri si possono comprimere, intitolare, sciogliere in testo normale o eliminare. Per impostazione predefinita sono *nascosti all'IA*: non vengono inviati nei prompt, non vengono contati, non vengono esportati.
 - **Rigenera** oppure **Scarta**.
 
+Attiva **Agentico** accanto al modello (in un beat o in *Continua a scrivere*) per permettere all’IA di documentarsi prima di scrivere: riceve l’elenco delle scene e delle voci del codex del romanzo e legge quelle che le servono. Le scene nascoste all’IA e le voci del codex impostate su *Mai* restano fuori portata. Ogni consultazione invia di nuovo il prompt, quindi costa più della stima mostrata, e il modello deve supportare le chiamate a strumenti (tool calls).
+
 ### Il menu «/»
 
 <img src="docs/screenshots/slash-menu.png" alt="Menu dei comandi dopo aver digitato / in una riga vuota: Beat, Nota, Riquadro, Continua a scrivere" width="560">

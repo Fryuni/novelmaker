@@ -492,6 +492,20 @@ function General() {
         </div>
       </div>
       <div className="rounded-lg border border-stone-200 p-4 dark:border-stone-800">
+        <Field
+          label={t('Agentic mode: lookup rounds')}
+          hint={t('How many times the AI may look things up before it has to write (1–20). It can ask for several scenes and Codex entries per round. Each round sends the prompt again, so more rounds can cost more.')}
+        >
+          <Input
+            type="number"
+            min={1}
+            max={20}
+            value={settings.lookupRounds}
+            onChange={(e) => set({ lookupRounds: Math.min(20, Math.max(1, Math.round(Number(e.target.value)) || 5)) })}
+          />
+        </Field>
+      </div>
+      <div className="rounded-lg border border-stone-200 p-4 dark:border-stone-800">
         <Checkbox
           checked={settings.showReasoning}
           onChange={(v) => set({ showReasoning: v })}

@@ -4,14 +4,17 @@ import type { Editor } from '@tiptap/core';
 import { Archive, Check, RotateCcw, Sparkles, Square, X } from 'lucide-react';
 import { textToNodes, type GenerateRequest, type InputValues, type ModelRef } from '@novelmaker/shared';
 import {
+  AgenticToggle,
   CostLine,
   EstimateChip,
   EstimateHover,
   InputsForm,
+  Lookups,
   ModelPicker,
   PreviewButton,
   PromptPicker,
   ReasoningBox,
+  useAgentic,
   useCostEstimate,
   useLastSelection,
   useModelLabel,
@@ -251,6 +254,7 @@ function ContinueInner({ target, onClose }: { target: ContinueTarget; onClose: (
   const [promptId, setPromptId] = useTouched<string | null>(last.promptId);
   const [model, setModel] = useTouched<ModelRef | null>(last.model);
   const [inputs, setInputs] = useTouched<InputValues>(last.inputs);
+  const agentic = useAgentic();
   const [instruction, setInstruction] = useState('');
   const prompt = useMemo(() => prompts?.find((p) => p.id === promptId) ?? null, [prompts, promptId]);
   const promptInputs = usePromptInputs(prompt);
@@ -271,9 +275,10 @@ function ContinueInner({ target, onClose }: { target: ContinueTarget; onClose: (
       beatsAfter: beatsAfterPos(ed, target.pos),
       sceneText: fullText(ed),
       inputs,
+      agentic,
     };
   };
-  const est = useCostEstimate(build, [promptId, model, inputs, instruction]);
+  const est = useCostEstimate(build, [promptId, model, inputs, agentic, instruction]);
   const generate = () => {
     const req = build();
     if (!req?.model) return toast.error(t('Please choose a prompt and a model.'));
@@ -310,6 +315,7 @@ function ContinueInner({ target, onClose }: { target: ContinueTarget; onClose: (
         <span className="text-sm font-semibold">{t('Continue writing')}</span>
         <PromptPicker types={['continue-writing']} value={promptId} onChange={setPromptId} />
         <ModelPicker value={model} onChange={setModel} />
+        <AgenticToggle />
         <InputsForm inputs={promptInputs} values={inputs} onChange={setInputs} novelId={target.novelId} compact />
         <div className="ml-auto flex items-center">
           <PreviewButton build={build} />
@@ -321,8 +327,11 @@ function ContinueInner({ target, onClose }: { target: ContinueTarget; onClose: (
       <div className="p-3">
         <Textarea value={instruction} onChange={(e) => setInstruction(e.target.value)} rows={2} placeholder={t('Optional instruction (e.g. “Jack walks in”)…')} />
         {gen && <ReasoningBox reasoning={gen.reasoning} text={gen.text} streaming={streaming} className="mt-2" />}
+        {gen && <Lookups items={gen.lookups} limit={gen.lookupLimit} className="mt-2" />}
         {gen && (
-          <div className={cn('mt-2 max-h-72 overflow-y-auto font-serif text-[15px] leading-relaxed whitespace-pre-wrap', streaming && 'stream-cursor')}>{gen.text}</div>
+          <div className={cn('mt-2 max-h-72 overflow-y-auto font-serif text-[15px] leading-relaxed whitespace-pre-wrap', streaming && 'stream-cursor')}>
+            {gen.text || (streaming ? '' : <span className="font-sans text-sm text-stone-400">{t('No output.')}</span>)}
+          </div>
         )}
         {gen && <WarningsList warnings={gen.warnings.filter((w) => w.level !== 'info')} />}
         {gen?.error && <div className="mt-2 text-sm text-red-600">{gen.error}</div>}

@@ -3,14 +3,17 @@ import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/re
 import { Archive, Check, RotateCcw, Sparkles, Square, Trash2, X } from 'lucide-react';
 import { nodeText, textToNodes, type GenerateRequest, type InputValues, type ModelRef, type PMNode } from '@novelmaker/shared';
 import {
+  AgenticToggle,
   CostLine,
   EstimateChip,
   EstimateHover,
   InputsForm,
+  Lookups,
   ModelPicker,
   PreviewButton,
   PromptPicker,
   ReasoningBox,
+  useAgentic,
   useCostEstimate,
   useLastSelection,
   useModelLabel,
@@ -38,6 +41,7 @@ export function BeatView({ node, getPos, editor, deleteNode }: NodeViewProps) {
   const [promptId, setPromptId] = useTouched<string | null>(last.promptId);
   const [model, setModel] = useTouched<ModelRef | null>(last.model);
   const [inputs, setInputs] = useTouched<InputValues>(last.inputs);
+  const agentic = useAgentic();
   const prompt = useMemo(() => prompts?.find((p) => p.id === promptId) ?? null, [prompts, promptId]);
   const promptInputs = usePromptInputs(prompt);
   const modelLabel = useModelLabel();
@@ -59,15 +63,16 @@ export function BeatView({ node, getPos, editor, deleteNode }: NodeViewProps) {
       beatsAfter: beatsAfterPos(editor, pos + size),
       sceneText: fullText(editor),
       inputs,
+      agentic,
     };
-  }, [getPos, editor, node, promptId, model, novelId, sceneId, inputs]);
+  }, [getPos, editor, node, promptId, model, novelId, sceneId, inputs, agentic]);
 
   // Kostenschätzung erst, wenn die Maus über den Beat fährt – eine Szene kann viele Beats haben
   const {
     estimate,
     loading: estimating,
     refresh: refreshEstimate,
-  } = useCostEstimate(buildRequest, [promptId, model, inputs, node.textContent], { auto: false });
+  } = useCostEstimate(buildRequest, [promptId, model, inputs, agentic, node.textContent], { auto: false });
 
   const generate = useCallback(() => {
     const req = buildRequest();
@@ -122,6 +127,7 @@ export function BeatView({ node, getPos, editor, deleteNode }: NodeViewProps) {
       <div contentEditable={false} className="flex flex-wrap items-center gap-2 border-t border-amber-200/80 px-2 py-1.5 select-none dark:border-amber-800/50">
         <PromptPicker types={['scene-beat-completion']} value={promptId} onChange={setPromptId} className="max-w-48" />
         <ModelPicker value={model} onChange={setModel} />
+        <AgenticToggle />
         <InputsForm inputs={promptInputs} values={inputs} onChange={setInputs} novelId={novelId} compact />
         <div className="ml-auto flex items-center gap-1">
           <EstimateChip estimate={estimate} loading={estimating} onHover={refreshEstimate} className="mr-1" />
@@ -143,6 +149,7 @@ export function BeatView({ node, getPos, editor, deleteNode }: NodeViewProps) {
         <div contentEditable={false} className="border-t border-amber-200/80 bg-white/70 px-3 py-2 dark:border-amber-800/50 dark:bg-stone-900/60">
           <WarningsList warnings={gen.warnings.filter((w) => w.level !== 'info')} />
           <ReasoningBox reasoning={gen.reasoning} text={gen.text} streaming={streaming} className="mb-2" />
+          <Lookups items={gen.lookups} limit={gen.lookupLimit} className="mb-2" />
           <div
             className={cn('font-serif text-[length:var(--editor-font-size)] leading-relaxed whitespace-pre-wrap text-stone-800 dark:text-stone-100', streaming && 'stream-cursor')}
           >

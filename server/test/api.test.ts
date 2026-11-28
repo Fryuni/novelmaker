@@ -79,6 +79,17 @@ beforeAll(async () => {
       if (lastLlmBody.model === 'test/thinker') return void (thinkerClosedEarly = streamThinker(res, 400, 'stop'));
       // denkt, bis max_tokens erreicht ist, ohne sichtbaren Text
       if (lastLlmBody.model === 'test/overthinker') return void (thinkerClosedEarly = streamThinker(res, 0, 'length'));
+      // schlägt erst nach (Aufrufe in Stücken, davor Geplauder) und schreibt dann; „-loop“ hört von sich aus nie auf
+      const lookedUp = lastLlmBody.messages.some((m: any) => m.role === 'tool');
+      if (lastLlmBody.model.startsWith('test/agent') && lastLlmBody.tool_choice !== 'none' && (lastLlmBody.model === 'test/agent-loop' || !lookedUp)) {
+        const call = (index: number, name: string, args: string) => ({ index, id: `c${index + 1}`, function: { name, arguments: args } });
+        res.write(sseData({ choices: [{ delta: { content: 'Ich sehe kurz nach. ' } }] }));
+        res.write(sseData({ choices: [{ delta: { tool_calls: [call(0, 'read_scene', '{"sce')] } }] }));
+        res.write(sseData({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'ne":1}' } }, call(1, 'read_codex', '{"name":"turm"}')] } }] }));
+        res.write(sseData({ choices: [{ delta: { tool_calls: [call(2, 'read_codex', '{"name":"Geheimakte"}'), call(3, 'read_scene', '{"scene":2}')] } }] }));
+        res.write(sseData({ choices: [{ delta: {}, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 100, completion_tokens: 20 } }));
+        return void res.end('data: [DONE]\n\n');
+      }
       const chunks = ['Hallo ', 'Welt. ', '1. Erster Beat\n2. Zweiter Beat'];
       for (const c of chunks) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: c } }] })}\n\n`);
       res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 20 } })}\n\n`);
@@ -429,6 +440,81 @@ describe('API', () => {
     expect(lastLlmBody.stream).toBe(true);
     const logs = await api('GET', '/api/logs');
     expect(logs[0].status).toBe('ok');
+  });
+
+  it('Agentischer Modus: Verzeichnis im Prompt, nachschlagen, dann schreiben', async () => {
+    const prov = (await api('GET', '/api/providers')).find((p: any) => p.name === 'Mock');
+    const beat = ((await api('GET', '/api/prompts')) as Prompt[]).find((p) => p.builtinKey === 'beat')!;
+    const novel = await api('POST', '/api/novels', { title: 'Agent' });
+    const chapter = ((await api('GET', `/api/novels/${novel.id}/outline`)) as Outline).acts[0].chapters[0];
+    const doc = (text: string): PMDoc => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+    await api('PATCH', `/api/scenes/${chapter.scenes[0].id}`, { title: 'Hafen', content: doc('Das Schiff legte im Nebel an.') });
+    const hidden = await api('POST', '/api/scenes', { chapterId: chapter.id, title: 'Verworfen', content: doc('Geheimer Entwurf.') });
+    await api('PATCH', `/api/scenes/${hidden.id}`, { hideFromAI: true });
+    const current = await api('POST', '/api/scenes', { chapterId: chapter.id, title: 'Ankunft' });
+    await api('POST', '/api/scenes', { chapterId: chapter.id, title: 'Abreise', content: doc('Sie fuhr wieder ab.') });
+    await api('POST', `/api/novels/${novel.id}/codex`, { name: 'Leuchtturm', type: 'location', description: 'Steht seit 1870 auf der Klippe.', aliases: ['Turm'] });
+    await api('POST', `/api/novels/${novel.id}/codex`, { name: 'Geheimakte', type: 'lore', inclusion: 'never', description: 'Nur für die Autorin.' });
+    const payload = { kind: 'beat', agentic: true, promptId: beat.id, model: { providerId: prov.id, modelId: 'test/agent' }, novelId: novel.id, sceneId: current.id, message: 'Sie geht an Land.', textBefore: '' };
+
+    // Verzeichnis (auch in der Vorschau): ohne verborgene Szene und ohne „nie“-Eintrag; was nach der aktuellen Szene kommt, ist markiert
+    const prev = await api('POST', '/api/preview', payload);
+    const system: string = prev.messages[0].content;
+    expect(system).toMatch(/\n\[1\] [^\n]*Hafen\n\(current scene; the scenes below come later in the story\)\n\[2\] [^\n]*Abreise/);
+    expect(system).toContain('Location: Leuchtturm');
+    expect(system).not.toContain('Verworfen');
+    expect(system).not.toContain('Geheimakte');
+    expect(prev.estimate.agentic).toBe(true);
+    // ausgeschaltet: kein Verzeichnis, keine Werkzeuge
+    const plain = await api('POST', '/api/preview', { ...payload, agentic: false });
+    expect(plain.messages[0].content).not.toContain('read_scene');
+    await app.inject({ method: 'POST', url: '/api/generate', payload: { ...payload, agentic: false } });
+    expect(lastLlmBody.tools).toBeUndefined();
+    expect(lastLlmBody.messages).toHaveLength(plain.messages.length);
+
+    const res = await app.inject({ method: 'POST', url: '/api/generate', payload });
+    const events = sseEvents(res.body);
+    const tool = events.findIndex((e) => e.event === 'tool');
+    expect(events[tool].data.lookups).toEqual([expect.stringContaining('Hafen'), 'Leuchtturm', 'Kodex-Eintrag „Geheimakte“ nicht gefunden', expect.stringContaining('Abreise')]);
+    // Nur was nach dem Nachschlagen kommt, ist Manuskript
+    const deltas = (list: typeof events) => list.filter((e) => e.event === 'delta').map((e) => e.data.text).join('');
+    expect(deltas(events.slice(0, tool))).toBe('Ich sehe kurz nach. ');
+    expect(deltas(events.slice(tool))).toBe('Hallo Welt. 1. Erster Beat\n2. Zweiter Beat');
+    // Die zweite Anfrage enthält Aufrufe und Antworten
+    expect(lastLlmBody.tools).toHaveLength(2);
+    expect(lastLlmBody.messages.find((m: any) => m.tool_calls).content).toBe('Ich sehe kurz nach. ');
+    const results = lastLlmBody.messages.filter((m: any) => m.role === 'tool');
+    expect(results.map((m: any) => m.tool_call_id)).toEqual(['c1', 'c2', 'c3', 'c4']);
+    expect(results[0].content).toContain('Das Schiff legte im Nebel an.');
+    expect(results[1].content).toContain('Steht seit 1870 auf der Klippe.'); // über den Alias
+    expect(results[2].content).toBe('There is no Codex entry named "Geheimakte".'); // „nie“ = gibt es nicht
+    expect(results[3].content).toContain('Sie fuhr wieder ab.'); // die verborgene Szene hat keine Nummer
+    // Verbrauch beider Runden; im Protokoll stehen nach dem Prompt die Aufrufe (samt Geplauder) und die Antworten
+    const done = events.find((e) => e.event === 'done')!.data;
+    expect(done.promptTokens).toBe(200);
+    expect(done.cost).toBeCloseTo(2 * (100 * 0.000001 + 20 * 0.000002));
+    const log = await api('GET', `/api/logs/${done.logId}`);
+    expect(log.kind).toBe('beat · agentic');
+    expect(log.response).toBe('Hallo Welt. 1. Erster Beat\n2. Zweiter Beat');
+    expect(log.messages.slice(prev.messages.length).map((m: any) => m.role)).toEqual(['assistant', 'tool', 'tool', 'tool', 'tool']);
+    expect(log.messages[prev.messages.length].content).toBe('Ich sehe kurz nach. \n→ read_scene({"scene":1})\n→ read_codex({"name":"turm"})\n→ read_codex({"name":"Geheimakte"})\n→ read_scene({"scene":2})');
+    expect(log.messages.at(-1).content).toContain('Sie fuhr wieder ab.');
+
+    // Schlägt das Modell immer weiter nach, zwingt tool_choice es nach fünf Runden zum Schreiben
+    const loop = await app.inject({ method: 'POST', url: '/api/generate', payload: { ...payload, model: { ...payload.model, modelId: 'test/agent-loop' } } });
+    expect(lastLlmBody.tool_choice).toBe('none');
+    expect(lastLlmBody.messages.filter((m: any) => m.role === 'tool')).toHaveLength(5 * 4);
+    expect(lastLlmBody.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('no more lookups') });
+    expect(sseEvents(loop.body).filter((e) => e.event === 'tool').at(-1)!.data).toEqual({ lookups: [], limit: 5 });
+    expect(sseEvents(loop.body).find((e) => e.event === 'done')!.data.promptTokens).toBe(600);
+
+    // Die Rundenzahl ist eine Einstellung
+    await api('PATCH', '/api/settings', { lookupRounds: 2 });
+    expect((await api('POST', '/api/preview', payload)).messages[0].content).toContain('at most 2 rounds of lookups');
+    const short = await app.inject({ method: 'POST', url: '/api/generate', payload: { ...payload, model: { ...payload.model, modelId: 'test/agent-loop' } } });
+    expect(lastLlmBody.messages.filter((m: any) => m.role === 'tool')).toHaveLength(2 * 4);
+    expect(sseEvents(short.body).filter((e) => e.event === 'tool').at(-1)!.data).toEqual({ lookups: [], limit: 2 });
+    await api('PATCH', '/api/settings', { lookupRounds: 5 });
   });
 
   it('„Words“ begrenzt nur den sichtbaren Text – das Nachdenken zählt nicht mit', async () => {

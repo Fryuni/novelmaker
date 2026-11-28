@@ -79,6 +79,8 @@ Un **beat** est un bloc d’instruction à l’intérieur de la scène. Vous cho
 - **Mettre de côté** conserve la réponse comme variante numérotée dans un **cadre** sous le beat, pour que vous puissiez réessayer et comparer. Les cadres peuvent être repliés, recevoir un titre, être dissous en texte normal ou supprimés. Par défaut, ils sont *masqués pour l’IA* : ni envoyés dans les prompts, ni comptés, ni exportés.
 - **Régénérer** ou **Rejeter**.
 
+Activez **Agentique** à côté du modèle (dans un beat ou dans *Continuer à écrire*) pour que l’IA puisse se documenter avant d’écrire : elle reçoit la liste des scènes et des entrées du codex du roman et lit celles dont elle a besoin. Les scènes masquées pour l’IA et les entrées du codex réglées sur *Jamais* restent hors de portée. Chaque consultation renvoie le prompt : cela coûte donc plus que l’estimation affichée, et le modèle doit prendre en charge les appels d’outils (tool calls).
+
 ### Le menu « / »
 
 <img src="docs/screenshots/slash-menu.png" alt="Menu de commandes après avoir tapé / dans une ligne vide : Beat, Note, Cadre, Continuer à écrire" width="560">
