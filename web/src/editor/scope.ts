@@ -208,7 +208,7 @@ export function insertGeneratedAt(editor: Editor, pos: number, text: string) {
  * Generierten Text zwischenspeichern: als Rahmen (für die KI ausgeblendet) hinter dem Block, in dem `pos` liegt –
  * hinter bereits abgelegten Rahmen, damit die Varianten in Reihenfolge stehen. `title(n)` bekommt die Nummer der Variante.
  */
-export function stashInFrame(editor: Editor, pos: number, text: string, title: (n: number) => string): boolean {
+export function stashInFrame(editor: Editor, pos: number, text: string, title: (n: number) => string, { collapsed = false } = {}): boolean {
   if (editor.isDestroyed || !text.trim()) return false;
   const doc = editor.state.doc;
   const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
@@ -219,6 +219,7 @@ export function stashInFrame(editor: Editor, pos: number, text: string, title: (
     n++;
   }
   const frame = frameNode(text, title(n));
+  if (collapsed) frame.attrs = { ...frame.attrs, collapsed };
   return editor.chain().insertContentAt(at, frame, { updateSelection: false }).run();
 }
 
