@@ -107,8 +107,27 @@ export function BeatView({ node, getPos, editor, deleteNode }: NodeViewProps) {
     if (!gen?.text.trim()) return;
     const pos = typeof getPos === 'function' ? getPos() : null;
     if (pos == null) return;
-    const ok = stashInFrame(editor, pos + 1, gen.text, (n) => t('Variant {n} · {model} · {date}', { n, model: modelLabel(gen.request.model), date: frameStamp() }));
-    if (ok) clear(genKey);
+    const ok = stashInFrame(
+      editor,
+      pos + 1,
+      gen.text,
+      (n) => t('Variant {n} · {model} · {date}', { n, model: modelLabel(gen.request.model), date: frameStamp() }),
+      { collapsed: true },
+    );
+    if (!ok) return;
+    clear(genKey);
+    const beat = editor.view.nodeDOM(pos);
+    if (!(beat instanceof HTMLElement)) return;
+    requestAnimationFrame(() => {
+      // Am Szenenende reicht der normale Abstand auf hohen Bildschirmen nicht aus.
+      const page = beat.closest<HTMLElement>('#editor-scroll > div');
+      if (page?.parentElement) {
+        const spaceBelow = page.getBoundingClientRect().bottom - beat.getBoundingClientRect().top;
+        const extra = Math.max(0, page.parentElement.clientHeight - spaceBelow);
+        page.style.marginBottom = `${extra}px`;
+      }
+      beat.scrollIntoView({ block: 'start' });
+    });
   };
 
   const streaming = gen?.status === 'streaming';
