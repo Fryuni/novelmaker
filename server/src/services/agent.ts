@@ -1,4 +1,4 @@
-// Agentischer Modus: Das Modell darf andere Szenen und Kodex-Einträge nachschlagen, bevor es schreibt.
+// Agentischer Modus: Das Modell darf frühere Szenen und Kodex-Einträge nachschlagen, bevor es schreibt.
 import { CODEX_TYPES, cleanupText, RenderEnv, t, type PromptData, type RenderablePrompt, type RenderResult } from '@novelmaker/shared';
 import type { ToolCall } from '../llm/client';
 
@@ -17,7 +17,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'read_scene',
-      description: 'Returns the full text of one scene of the novel.',
+      description: 'Returns the full text of one earlier scene of the novel.',
       parameters: { type: 'object', properties: { scene: { type: 'integer', description: 'Number of the scene in the scene index' } }, required: ['scene'] },
     },
   },
@@ -32,23 +32,17 @@ const TOOLS = [
 ];
 
 /**
- * Hängt das Verzeichnis der nachschlagbaren Szenen und Kodex-Einträge an die Systemnachricht und liefert die Werkzeuge dazu.
- * Vor der KI verborgene Szenen und Einträge mit Einbindung „nie“ gibt es für das Modell nicht – weder im Verzeichnis noch per Aufruf.
+ * Hängt das Verzeichnis der nachschlagbaren früheren Szenen und Kodex-Einträge an die Systemnachricht und liefert die Werkzeuge dazu.
+ * Die aktuelle Szene, spätere Szenen, vor der KI verborgene Szenen und Einträge mit Einbindung „nie“ gibt es für das Modell nicht – weder im Verzeichnis noch per Aufruf.
  */
 export function createAgent(data: PromptData, prompt: RenderablePrompt, result: RenderResult, rounds: number): Agent {
   const env = new RenderEnv(data, prompt.type, prompt);
   const current = env.currentLoc();
-  // leere Szenen: nichts zu lesen
-  const scenes = env.scenes.filter((s) => !s.scene.hideFromAI && s.scene.text.trim());
+  // nur Szenen vor der aktuellen (damit nichts nach der Schreibstelle gelesen wird); leere Szenen: nichts zu lesen
+  const scenes = (current ? env.scenes.slice(0, current.index) : []).filter((s) => !s.scene.hideFromAI && s.scene.text.trim());
   const entries = env.codex.filter((e) => e.inclusion !== 'never');
 
-  const here = current && scenes.some((s) => s.index > current.index) ? 'current scene; the scenes below come later in the story' : 'current scene';
-  const sceneLines: string[] = [];
-  for (const s of env.scenes) {
-    const n = scenes.indexOf(s) + 1;
-    if (n) sceneLines.push(`[${n}] ${env.sceneLabel(s)}${s === current ? ` (${here})` : ''}`);
-    else if (s === current) sceneLines.push(`(${here})`);
-  }
+  const sceneLines = scenes.map((s, i) => `[${i + 1}] ${env.sceneLabel(s)}`);
   // Was schon im Prompt steht, muss nicht noch ins Verzeichnis (abrufbar bleibt es)
   const promptText = result.messages.map((m) => m.content).join('\n');
   const listed = entries.filter((e) => !promptText.includes(cleanupText(env.formatCodex(e, env.style))));
@@ -58,7 +52,7 @@ export function createAgent(data: PromptData, prompt: RenderablePrompt, result: 
 
   const index = [
     `Lookup tools: before you write, you may call read_scene and read_codex to check details this passage depends on (what happened, how something was described, how someone speaks). You get at most ${rounds} ${rounds === 1 ? 'round' : 'rounds'} of lookups, so request everything you need together. Look up only what you need, then write exactly what you were asked for: only the new text, starting where the existing text ends, without repeating anything that is already written and without mentioning the lookups.`,
-    scenes.length ? `Scenes (read_scene takes the number in brackets):\n${sceneLines.join('\n')}` : '',
+    scenes.length ? `Earlier scenes (read_scene takes the number in brackets):\n${sceneLines.join('\n')}` : '',
     codexLines.length ? `Codex entries not already included in this prompt (read_codex takes the name):\n${codexLines.join('\n')}` : '',
   ]
     .filter(Boolean)
