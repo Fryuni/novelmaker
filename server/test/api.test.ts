@@ -446,25 +446,40 @@ describe('API', () => {
     const prov = (await api('GET', '/api/providers')).find((p: any) => p.name === 'Mock');
     const beat = ((await api('GET', '/api/prompts')) as Prompt[]).find((p) => p.builtinKey === 'beat')!;
     const novel = await api('POST', '/api/novels', { title: 'Agent' });
-    const chapter = ((await api('GET', `/api/novels/${novel.id}/outline`)) as Outline).acts[0].chapters[0];
+    const novelOutline = (await api('GET', `/api/novels/${novel.id}/outline`)) as Outline;
+    const chapter = novelOutline.acts[0].chapters[0];
     const doc = (text: string): PMDoc => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
     await api('PATCH', `/api/scenes/${chapter.scenes[0].id}`, { title: 'Hafen', content: doc('Das Schiff legte im Nebel an.') });
     const hidden = await api('POST', '/api/scenes', { chapterId: chapter.id, title: 'Verworfen', content: doc('Geheimer Entwurf.') });
     await api('PATCH', `/api/scenes/${hidden.id}`, { hideFromAI: true });
-    const current = await api('POST', '/api/scenes', { chapterId: chapter.id, title: 'Ankunft' });
+    const current = await api('POST', '/api/scenes', { chapterId: chapter.id, title: 'Ankunft', content: doc('Text nach dem Beat.') });
     await api('POST', '/api/scenes', { chapterId: chapter.id, title: 'Abreise', content: doc('Sie fuhr wieder ab.') });
+    const nextChapter = await api('POST', '/api/chapters', { actId: novelOutline.acts[0].id, title: 'Rückkehr' });
+    const laterChapterScene = await api('POST', '/api/scenes', { chapterId: nextChapter.id, title: 'Heimkehr', content: doc('Wieder zu Hause.') });
     await api('POST', `/api/novels/${novel.id}/codex`, { name: 'Leuchtturm', type: 'location', description: 'Steht seit 1870 auf der Klippe.', aliases: ['Turm'] });
     await api('POST', `/api/novels/${novel.id}/codex`, { name: 'Geheimakte', type: 'lore', inclusion: 'never', description: 'Nur für die Autorin.' });
     const payload = { kind: 'beat', agentic: true, promptId: beat.id, model: { providerId: prov.id, modelId: 'test/agent' }, novelId: novel.id, sceneId: current.id, message: 'Sie geht an Land.', textBefore: '' };
 
-    // Verzeichnis (auch in der Vorschau): ohne verborgene Szene und ohne „nie“-Eintrag; was nach der aktuellen Szene kommt, ist markiert
+    // Verzeichnis (auch in der Vorschau): nur Szenen vor der aktuellen – keine verborgene, nicht die aktuelle Szene selbst und nichts danach
+    const lookupOf = (p: { messages: { content: string }[] }) => p.messages[0].content.slice(p.messages[0].content.indexOf('Lookup tools:'));
     const prev = await api('POST', '/api/preview', payload);
-    const system: string = prev.messages[0].content;
-    expect(system).toMatch(/\n\[1\] [^\n]*Hafen\n\(current scene; the scenes below come later in the story\)\n\[2\] [^\n]*Abreise/);
-    expect(system).toContain('Location: Leuchtturm');
-    expect(system).not.toContain('Verworfen');
-    expect(system).not.toContain('Geheimakte');
+    const lookupSection = lookupOf(prev);
+    expect(lookupSection).toMatch(/Earlier scenes \(read_scene takes the number in brackets\):\n\[1\] [^\n]*Hafen\n\nCodex/);
+    expect(lookupSection).toContain('Location: Leuchtturm');
+    expect(lookupSection).not.toContain('Verworfen');
+    expect(lookupSection).not.toContain('Ankunft');
+    expect(lookupSection).not.toContain('Abreise');
+    expect(lookupSection).not.toContain('Heimkehr');
+    expect(lookupSection).not.toContain('Geheimakte');
     expect(prev.estimate.agentic).toBe(true);
+    // erste Szene: keine früheren Szenen im Verzeichnis
+    const firstLookup = lookupOf(await api('POST', '/api/preview', { ...payload, sceneId: chapter.scenes[0].id }));
+    expect(firstLookup).not.toContain('Earlier scenes');
+    expect(firstLookup).not.toContain('Hafen');
+    // späteres Kapitel: sieht alle sichtbaren Szenen davor (inkl. vorheriger Kapitel), aber nicht sich selbst
+    const laterLookup = lookupOf(await api('POST', '/api/preview', { ...payload, sceneId: laterChapterScene.id }));
+    expect(laterLookup).toMatch(/\[1\] [^\n]*Hafen\n\[2\] [^\n]*Ankunft\n\[3\] [^\n]*Abreise/);
+    expect(laterLookup).not.toContain('Heimkehr');
     // ausgeschaltet: kein Verzeichnis, keine Werkzeuge
     const plain = await api('POST', '/api/preview', { ...payload, agentic: false });
     expect(plain.messages[0].content).not.toContain('read_scene');
@@ -475,7 +490,7 @@ describe('API', () => {
     const res = await app.inject({ method: 'POST', url: '/api/generate', payload });
     const events = sseEvents(res.body);
     const tool = events.findIndex((e) => e.event === 'tool');
-    expect(events[tool].data.lookups).toEqual([expect.stringContaining('Hafen'), 'Leuchtturm', 'Kodex-Eintrag „Geheimakte“ nicht gefunden', expect.stringContaining('Abreise')]);
+    expect(events[tool].data.lookups).toEqual([expect.stringContaining('Hafen'), 'Leuchtturm', 'Kodex-Eintrag „Geheimakte“ nicht gefunden', 'Szene 2 nicht gefunden']);
     // Nur was nach dem Nachschlagen kommt, ist Manuskript
     const deltas = (list: typeof events) => list.filter((e) => e.event === 'delta').map((e) => e.data.text).join('');
     expect(deltas(events.slice(0, tool))).toBe('Ich sehe kurz nach. ');
@@ -488,7 +503,7 @@ describe('API', () => {
     expect(results[0].content).toContain('Das Schiff legte im Nebel an.');
     expect(results[1].content).toContain('Steht seit 1870 auf der Klippe.'); // über den Alias
     expect(results[2].content).toBe('There is no Codex entry named "Geheimakte".'); // „nie“ = gibt es nicht
-    expect(results[3].content).toContain('Sie fuhr wieder ab.'); // die verborgene Szene hat keine Nummer
+    expect(results[3].content).toBe('There is no scene 2 in the scene index.'); // aktuelle und spätere Szenen sind unerreichbar
     // Verbrauch beider Runden; im Protokoll stehen nach dem Prompt die Aufrufe (samt Geplauder) und die Antworten
     const done = events.find((e) => e.event === 'done')!.data;
     expect(done.promptTokens).toBe(200);
@@ -498,7 +513,7 @@ describe('API', () => {
     expect(log.response).toBe('Hallo Welt. 1. Erster Beat\n2. Zweiter Beat');
     expect(log.messages.slice(prev.messages.length).map((m: any) => m.role)).toEqual(['assistant', 'tool', 'tool', 'tool', 'tool']);
     expect(log.messages[prev.messages.length].content).toBe('Ich sehe kurz nach. \n→ read_scene({"scene":1})\n→ read_codex({"name":"turm"})\n→ read_codex({"name":"Geheimakte"})\n→ read_scene({"scene":2})');
-    expect(log.messages.at(-1).content).toContain('Sie fuhr wieder ab.');
+    expect(log.messages.at(-1).content).toBe('There is no scene 2 in the scene index.');
 
     // Schlägt das Modell immer weiter nach, zwingt tool_choice es nach fünf Runden zum Schreiben
     const loop = await app.inject({ method: 'POST', url: '/api/generate', payload: { ...payload, model: { ...payload.model, modelId: 'test/agent-loop' } } });
